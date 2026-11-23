@@ -1,0 +1,10 @@
+In video mode the DSI controller, not the TCON, is the source of the pixel
+timing, and the panel's vblank has to be reported from the DSI's own
+interrupt: the TCON in that mode never raises one, so compositors waited
+forever for a frame callback.
+
+Add the video-mode control register programming, the GINT0 interrupt that
+signals a finished frame, and the DSI-side vblank enable/disable in
+atomic_enable/atomic_disable.  The mode clock and runtime PM paths are
+adjusted for the same reason: in video mode the DSI supplies the pixel
+clock, so it must be enabled for the whole time the mode is up.

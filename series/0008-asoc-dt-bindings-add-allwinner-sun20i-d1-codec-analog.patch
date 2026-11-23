@@ -1,0 +1,57 @@
+From a536698029c672b7722ebdc15500491b6c8b480d Mon Sep 17 00:00:00 2001
+From: clothespin <clothespin@clothesp.in>
+Date: Sun, 22 Nov 2026 12:00:00 +0000
+Subject: [PATCH 0008/19] ASoC: dt-bindings: add allwinner,sun20i-d1-codec-analog
+
+The analog half of the D1 codec (headphone and microphone controls, a
+syscon child of the codec node) is a separate device with its own register
+map, so it needs its own binding: allwinner,sun20i-d1-codec-analog, a
+simple syscon with a compatible list.
+
+Keeping it separate from the codec binding lets boards describe only the
+parts they wire up, and lets the driver be probed as its own platform
+device on the codec's regmap.
+
+Signed-off-by: clothespin <clothespin@clothesp.in>
+---
+ Documentation/devicetree/bindings/sound/allwinner,sun20i-d1-codec-analog.yaml | 33 +++++++++++++++++++++++++++++++++
+ 1 file changed, 33 insertions(+), 0 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/sound/allwinner,sun20i-d1-codec-analog.yaml b/Documentation/devicetree/bindings/sound/allwinner,sun20i-d1-codec-analog.yaml
+new file mode 100644
+--- /dev/null
++++ b/Documentation/devicetree/bindings/sound/allwinner,sun20i-d1-codec-analog.yaml
+@@ -0,0 +1,33 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/sound/allwinner,sun20i-d1-codec-analog.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Allwinner D1 Analog Codec
++
++maintainers:
++  - Maksim Kiselev <bigunclemax@gmail.com>
++
++properties:
++  compatible:
++    const: allwinner,sun20i-d1-codec-analog
++
++  reg:
++    maxItems: 1
++
++required:
++  - compatible
++  - reg
++
++additionalProperties: false
++
++examples:
++  - |
++    codec_analog: codec-analog@2030300 {
++        compatible = "allwinner,sun20i-d1-codec-analog";
++        reg = <0x02030300 0xd00>;
++    };
++
++...
++

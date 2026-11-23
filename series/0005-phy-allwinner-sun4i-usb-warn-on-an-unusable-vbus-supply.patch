@@ -1,0 +1,45 @@
+From 0692df45221414a0f7709604ca125b602c1c45bb Mon Sep 17 00:00:00 2001
+From: clothespin <clothespin@clothesp.in>
+Date: Sun, 22 Nov 2026 12:00:00 +0000
+Subject: [PATCH 0005/19] phy: allwinner: sun4i-usb: warn on an unusable VBUS supply
+
+A usb0_vbus_power-supply reference that resolves to a supply no driver
+provides returns -ENODEV or -EINVAL rather than -EPROBE_DEFER, and the PHY
+probe then fails outright: no USB at all, which on a board whose last
+console is the USB gadget means a silent death.
+
+Warn, drop the supply and continue.  A provider that exists but has not
+probed yet still returns NULL and still defers.
+
+Signed-off-by: clothespin <clothespin@clothesp.in>
+---
+ drivers/phy/allwinner/phy-sun4i-usb.c | 16 +++++++++++-----
+ 1 file changed, 11 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/phy/allwinner/phy-sun4i-usb.c b/drivers/phy/allwinner/phy-sun4i-usb.c
+--- a/drivers/phy/allwinner/phy-sun4i-usb.c
++++ b/drivers/phy/allwinner/phy-sun4i-usb.c
+@@ -757,12 +757,18 @@
+ 		data->vbus_power_supply = devm_power_supply_get_by_reference(dev,
+ 						     "usb0_vbus_power-supply");
+ 		if (IS_ERR(data->vbus_power_supply)) {
+-			dev_err(dev, "Couldn't get the VBUS power supply\n");
+-			return PTR_ERR(data->vbus_power_supply);
+-		}
+-
+-		if (!data->vbus_power_supply)
++			/* A phandle that points at a node this tree does not use (or names a
++			 * supply no driver provides) yields -EINVAL/-ENODEV, not -EPROBE_DEFER.
++			 * Failing probe on that turns a cosmetic DT wart into "no USB PHY at
++			 * all", which on this board means a silent death with no console: the
++			 * gadget never enumerates and the only symptom is a dark screen.
++			 * Keep the supply unset and carry on. */
++			dev_warn(dev, "ignoring unusable VBUS power supply (%ld)\n",
++				 PTR_ERR(data->vbus_power_supply));
++			data->vbus_power_supply = NULL;
++		} else if (!data->vbus_power_supply) {
+ 			return -EPROBE_DEFER;
++		}
+ 	}
+ 
+ 	data->dr_mode = of_usb_get_dr_mode_by_phy(np, 0);

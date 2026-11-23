@@ -1,0 +1,7 @@
+The D1 codec is the sun4i-a10 codec block with a different set of analog
+controls, so it can share the existing binding instead of getting a
+near-duplicate one: list allwinner,sun20i-d1-codec and make the analog
+control properties conditional on the variant that has them.
+
+Without this the D1 codec node cannot be described at all; the binding is
+what stops an incompatible set of properties from being accepted.

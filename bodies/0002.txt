@@ -1,0 +1,9 @@
+The AXP221 interrupt line cannot be requested until its pin is muxed to
+gpio_in, so regmap_add_irq_chip() fails with -EINVAL.  Upstream treats that
+as fatal for the whole mfd probe, which removes every cell including the
+regulators: no reg_dcdc1, no SD root filesystem, and no console to say so.
+
+Keep the full cell list for the AXP221 even when no interrupt is usable, so
+the cells that only need the regmap (the ADC above all) still bind, and
+treat a failing interrupt as non-fatal.  IRQ-only consumers defer or fail
+on their own, and the power-supply driver is made to cope separately.

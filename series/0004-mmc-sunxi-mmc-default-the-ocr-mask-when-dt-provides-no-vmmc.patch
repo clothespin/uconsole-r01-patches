@@ -1,0 +1,43 @@
+From e4dc92ab8b950d2a15a241fd96a32c19b289b968 Mon Sep 17 00:00:00 2001
+From: clothespin <clothespin@clothesp.in>
+Date: Sun, 22 Nov 2026 12:00:00 +0000
+Subject: [PATCH 0004/19] mmc: sunxi-mmc: default the OCR mask when DT provides no vmmc
+
+mmc_of_parse() does not read voltage-ranges (that is
+mmc_of_parse_voltage(), which this driver never calls), so ocr_avail is
+populated only through a vmmc regulator.  A board whose card power is an
+always-on rail, or whose description omits vmmc-supply, is then left with
+ocr_avail == 0 and mmc_select_voltage() rejects every card with -EINVAL:
+"error -22 whilst initialising SD card", no root, and a silent panic.
+
+These controllers are fixed at 3.3 V unless a regulator says otherwise, so
+default the mask when nothing else set it.
+
+Signed-off-by: clothespin <clothespin@clothesp.in>
+---
+ drivers/mmc/host/sunxi-mmc.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+), 0 deletions(-)
+
+diff --git a/drivers/mmc/host/sunxi-mmc.c b/drivers/mmc/host/sunxi-mmc.c
+--- a/drivers/mmc/host/sunxi-mmc.c
++++ b/drivers/mmc/host/sunxi-mmc.c
+@@ -1442,6 +1442,19 @@
+ 		goto error_free_dma;
+ 
+ 	/*
++	 * mmc_of_parse() does not read "voltage-ranges" (that is
++	 * mmc_of_parse_voltage(), which this driver never calls), so ocr_avail is
++	 * only ever populated through a vmmc regulator.  A board that supplies the
++	 * card power from an always-on rail - or a DT that omits vmmc-supply - then
++	 * ends up with ocr_avail == 0, and mmc_select_voltage() rejects every card
++	 * with -EINVAL: "mmc0: error -22 whilst initialising SD card", no root,
++	 * silent panic.  These controllers are fixed at 3.3 V unless a regulator
++	 * says otherwise, so default to that.
++	 */
++	if (!mmc->ocr_avail)
++		mmc->ocr_avail = MMC_VDD_32_33 | MMC_VDD_33_34;
++
++	/*
+ 	 * If we don't support delay chains in the SoC, we can't use any
+ 	 * of the higher speed modes. Mask them out in case the device
+ 	 * tree specifies the properties for them, which gets added to

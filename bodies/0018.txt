@@ -1,0 +1,9 @@
+Add the board description for the ClockworkPi uConsole: the D1 SoC, the
+LPDDR4 and the storage, the two USB ports and their VBUS switch, Wi-Fi over
+SDIO, the AXP221 power tree, the DSI panel with its backlight, the audio
+codec, and the UART on the debug header.
+
+Everything is described as it is wired on this board, including the parts
+that need the preceding driver changes: the DSI in video mode, the TCON
+mixer routing, the backlight, the codec's analog controls.  The panel
+connector carries the rotation of the physical panel.

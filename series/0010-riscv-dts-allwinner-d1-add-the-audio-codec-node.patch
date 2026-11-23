@@ -1,0 +1,46 @@
+From 3c8202bd8693e2f88badff10bbc15301b32c07b7 Mon Sep 17 00:00:00 2001
+From: clothespin <clothespin@clothesp.in>
+Date: Sun, 22 Nov 2026 12:00:00 +0000
+Subject: [PATCH 0010/19] riscv: dts: allwinner: d1: add the audio codec node
+
+Add the codec node and its analog child to the D1 SoC description with the
+clocks and resets the block needs, so a board only has to wire its pins and
+supplies.
+
+Signed-off-by: clothespin <clothespin@clothesp.in>
+---
+ arch/riscv/boot/dts/allwinner/sunxi-d1s-t113.dtsi | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+), 0 deletions(-)
+
+diff --git a/arch/riscv/boot/dts/allwinner/sunxi-d1s-t113.dtsi b/arch/riscv/boot/dts/allwinner/sunxi-d1s-t113.dtsi
+--- a/arch/riscv/boot/dts/allwinner/sunxi-d1s-t113.dtsi
++++ b/arch/riscv/boot/dts/allwinner/sunxi-d1s-t113.dtsi
+@@ -247,6 +247,28 @@
+ 			#thermal-sensor-cells = <0>;
+ 		};
+ 
++		codec: codec@2030000 {
++			#sound-dai-cells = <0>;
++			compatible = "allwinner,sun20i-d1-codec";
++			reg = <0x02030000 0x300>;
++			interrupts = <SOC_PERIPHERAL_IRQ(25) IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&ccu CLK_BUS_AUDIO>,
++				 <&ccu CLK_AUDIO_ADC>,
++				 <&ccu CLK_AUDIO_DAC>;
++			clock-names = "apb", "adc", "dac";
++			resets = <&ccu RST_BUS_AUDIO>;
++			dmas = <&dma 7>, <&dma 7>;
++			dma-names = "rx", "tx";
++			allwinner,codec-analog-controls = <&codec_analog>;
++			status = "disabled";
++		};
++
++		codec_analog: codec-analog@2030300 {
++			compatible = "allwinner,sun20i-d1-codec-analog";
++			reg = <0x02030300 0xd00>;
++			status = "disabled";
++		};
++
+ 		dmic: dmic@2031000 {
+ 			compatible = "allwinner,sun20i-d1-dmic",
+ 				     "allwinner,sun50i-h6-dmic";

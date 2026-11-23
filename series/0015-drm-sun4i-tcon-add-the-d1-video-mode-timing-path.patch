@@ -1,0 +1,145 @@
+From 546e9f1f7fc95c57f2f6634808214ff4c0677e90 Mon Sep 17 00:00:00 2001
+From: clothespin <clothespin@clothesp.in>
+Date: Sun, 22 Nov 2026 12:00:00 +0000
+Subject: [PATCH 0015/19] drm/sun4i: tcon: add the D1 video-mode timing path
+
+Add the D1 timing path to the TCON: a different DCLK source and divider, a
+different set of timing register offsets, and the start delay the D1 needs
+at its pixel clock.  When the DSI is in video mode the TCON is a pass-through
+for the timing, so it must not program the panel's own timing registers, and
+it has no vblank interrupt to hand out.
+
+Split the timing programming out of the mode-set path so the two cases can
+be told apart, and drop the page-flip completion that only the TCON's own
+vblank could provide.
+
+Signed-off-by: clothespin <clothespin@clothesp.in>
+---
+ drivers/gpu/drm/sun4i/sun4i_tcon.c | 51 ++++++++++++++++++++++++++++-----------------------
+ drivers/gpu/drm/sun4i/sun4i_tcon.h | 1 +
+ 2 files changed, 29 insertions(+), 23 deletions(-)
+
+diff --git a/drivers/gpu/drm/sun4i/sun4i_tcon.c b/drivers/gpu/drm/sun4i/sun4i_tcon.c
+--- a/drivers/gpu/drm/sun4i/sun4i_tcon.c
++++ b/drivers/gpu/drm/sun4i/sun4i_tcon.c
+@@ -350,6 +350,7 @@
+ 	/* TODO support normal CPU interface modes */
+ 	struct sun6i_dsi *dsi = encoder_to_sun6i_dsi(encoder);
+ 	struct mipi_dsi_device *device = dsi->device;
++	bool d1_video = sun6i_dsi_uses_video_vblank(dsi);
+ 	u8 bpp = mipi_dsi_pixel_format_to_bpp(device->format);
+ 	u8 lanes = device->lanes;
+ 	u32 block_space, start_delay;
+@@ -360,8 +361,18 @@
+ 	 */
+ 	tcon->dclk_min_div = SUN6I_DSI_TCON_DIV;
+ 	tcon->dclk_max_div = SUN6I_DSI_TCON_DIV;
+-	clk_set_rate(tcon->dclk, mode->crtc_clock * 1000 * (bpp / lanes)
+-						  / SUN6I_DSI_TCON_DIV);
++	clk_set_rate(tcon->dclk, mode->crtc_clock * 1000 * (bpp / lanes) /
++				SUN6I_DSI_TCON_DIV);
++
++	if (d1_video) {
++		/* The D1 video path uses the CPU trigger interface, not HV. */
++		regmap_update_bits(tcon->regs, SUN4I_TCON0_DCLK_REG,
++				   SUN4I_TCON0_DCLK_DSI_GATE_MASK,
++				   SUN4I_TCON0_DCLK_DSI_GATE_MASK);
++		regmap_write(tcon->regs, SUN4I_TCON0_BASIC1_REG, 0);
++		regmap_write(tcon->regs, SUN4I_TCON0_BASIC2_REG, 0);
++		regmap_write(tcon->regs, SUN4I_TCON0_BASIC3_REG, 0);
++	}
+ 
+ 	/* Set the resolution */
+ 	regmap_write(tcon->regs, SUN4I_TCON0_BASIC0_REG,
+@@ -372,7 +383,9 @@
+ 	sun4i_tcon0_mode_set_dithering(tcon, sun4i_tcon_get_connector(encoder));
+ 
+ 	regmap_update_bits(tcon->regs, SUN4I_TCON0_CTL_REG,
+-			   SUN4I_TCON0_CTL_IF_MASK,
++			   SUN4I_TCON0_CTL_IF_MASK |
++			   (d1_video ? SUN4I_TCON0_CTL_CLK_DELAY_MASK |
++				       SUN4I_TCON0_CTL_SRC_SEL_MASK : 0),
+ 			   SUN4I_TCON0_CTL_IF_8080);
+ 
+ 	regmap_write(tcon->regs, SUN4I_TCON_ECC_FIFO_REG,
+@@ -394,6 +407,9 @@
+ 	tcon_div &= GENMASK(6, 0);
+ 	block_space = mode->htotal * bpp / (tcon_div * lanes);
+ 	block_space -= mode->hdisplay + 40;
++	/* D1 takes the calculated spacing as-is, not minus one. */
++	if (d1_video)
++		block_space++;
+ 
+ 	regmap_write(tcon->regs, SUN4I_TCON0_CPU_TRI0_REG,
+ 		     SUN4I_TCON0_CPU_TRI0_BLOCK_SPACE(block_space) |
+@@ -402,8 +418,13 @@
+ 	regmap_write(tcon->regs, SUN4I_TCON0_CPU_TRI1_REG,
+ 		     SUN4I_TCON0_CPU_TRI1_BLOCK_NUM(mode->vdisplay));
+ 
+-	start_delay = (mode->crtc_vtotal - mode->crtc_vdisplay - 10 - 1);
+-	start_delay = start_delay * mode->crtc_htotal * 149;
++	/* D1's BSP uses a 300 MHz reference for the video trigger delay. */
++	if (d1_video)
++		start_delay = max(mode->crtc_vtotal - mode->crtc_vdisplay - 9, 0) *
++			      mode->crtc_htotal * 300;
++	else
++		start_delay = (mode->crtc_vtotal - mode->crtc_vdisplay - 11) *
++			      mode->crtc_htotal * 149;
+ 	start_delay = start_delay / (mode->crtc_clock / 1000) / 8;
+ 	regmap_write(tcon->regs, SUN4I_TCON0_CPU_TRI2_REG,
+ 		     SUN4I_TCON0_CPU_TRI2_TRANS_START_SET(10) |
+@@ -419,7 +440,7 @@
+ 
+ 	/* Enable the output on the pins */
+ 	regmap_write(tcon->regs, SUN4I_TCON0_IO_TRI_REG,
+-		     0xe0000000);
++		     d1_video ? 0 : 0xe0000000);
+ }
+ 
+ static void sun4i_tcon0_mode_set_lvds(struct sun4i_tcon *tcon,
+@@ -738,24 +759,9 @@
+ }
+ EXPORT_SYMBOL(sun4i_tcon_mode_set);
+ 
+-static void sun4i_tcon_finish_page_flip(struct drm_device *dev,
+-					struct sun4i_crtc *scrtc)
+-{
+-	unsigned long flags;
+-
+-	spin_lock_irqsave(&dev->event_lock, flags);
+-	if (scrtc->event) {
+-		drm_crtc_send_vblank_event(&scrtc->crtc, scrtc->event);
+-		drm_crtc_vblank_put(&scrtc->crtc);
+-		scrtc->event = NULL;
+-	}
+-	spin_unlock_irqrestore(&dev->event_lock, flags);
+-}
+-
+ static irqreturn_t sun4i_tcon_handler(int irq, void *private)
+ {
+ 	struct sun4i_tcon *tcon = private;
+-	struct drm_device *drm = tcon->drm;
+ 	struct sun4i_crtc *scrtc = tcon->crtc;
+ 	struct sunxi_engine *engine = scrtc->engine;
+ 	unsigned int status;
+@@ -767,8 +773,7 @@
+ 			SUN4I_TCON_GINT0_TCON0_TRI_FINISH_INT)))
+ 		return IRQ_NONE;
+ 
+-	drm_crtc_handle_vblank(&scrtc->crtc);
+-	sun4i_tcon_finish_page_flip(drm, scrtc);
++	sun4i_crtc_handle_vblank(scrtc);
+ 
+ 	/* Acknowledge the interrupt */
+ 	regmap_update_bits(tcon->regs, SUN4I_TCON_GINT0_REG,
+diff --git a/drivers/gpu/drm/sun4i/sun4i_tcon.h b/drivers/gpu/drm/sun4i/sun4i_tcon.h
+--- a/drivers/gpu/drm/sun4i/sun4i_tcon.h
++++ b/drivers/gpu/drm/sun4i/sun4i_tcon.h
+@@ -60,6 +60,7 @@
+ 
+ #define SUN4I_TCON0_DCLK_REG			0x44
+ #define SUN4I_TCON0_DCLK_GATE_BIT			(31)
++#define SUN4I_TCON0_DCLK_DSI_GATE_MASK			GENMASK(30, 28)
+ #define SUN4I_TCON0_DCLK_DIV_SHIFT			(0)
+ #define SUN4I_TCON0_DCLK_DIV_WIDTH			(7)
+ 

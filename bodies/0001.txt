@@ -1,0 +1,10 @@
+The D1's C906 core implements neither Ztso nor the "hint" behaviour for
+fence.tso, so any binary containing the instruction takes SIGILL on its
+first atomic operation.  A toolchain that emits -mfence-tso for rv64gc by
+default therefore produces userspace that dies on this SoC for reasons
+that look nothing like a fence problem.
+
+Emulate the instruction in the illegal-instruction handler rather than
+advertising Ztso: the encoding is fixed, the emulation only strengthens
+the fence, and the kernel's own barriers stay as they are.  Advertising
+Ztso would claim hardware the core does not have.

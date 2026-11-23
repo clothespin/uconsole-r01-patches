@@ -1,0 +1,9 @@
+Add the D1 timing path to the TCON: a different DCLK source and divider, a
+different set of timing register offsets, and the start delay the D1 needs
+at its pixel clock.  When the DSI is in video mode the TCON is a pass-through
+for the timing, so it must not program the panel's own timing registers, and
+it has no vblank interrupt to hand out.
+
+Split the timing programming out of the mode-set path so the two cases can
+be told apart, and drop the page-flip completion that only the TCON's own
+vblank could provide.

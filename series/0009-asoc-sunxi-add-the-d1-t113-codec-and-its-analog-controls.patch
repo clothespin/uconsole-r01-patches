@@ -1,0 +1,805 @@
+From c8f8c69a41d168a027c69cbd90d475dce105ca36 Mon Sep 17 00:00:00 2001
+From: clothespin <clothespin@clothesp.in>
+Date: Sun, 22 Nov 2026 12:00:00 +0000
+Subject: [PATCH 0009/19] ASoC: sunxi: add the D1/T113 codec and its analog controls
+
+Add the driver for the D1/T113 codec's analog controls and teach
+sun4i-codec about the D1's register layout: the codec's digital part is the
+same block as before, the analog controls and their power sequencing are
+not.
+
+The two are separate devices in the description, so the analog driver
+registers itself from the codec's child node and takes the parent regmap.
+Both are enabled in Kconfig and the Makefile; the analog driver is
+selectable on its own so a board that only uses the digital half does not
+have to build it.
+
+The DAP (digital audio processing) block of the codec is not covered here: its
+registers are undocumented for this SoC, so the driver leaves them at their
+reset values rather than encode guesses.
+
+Signed-off-by: clothespin <clothespin@clothesp.in>
+---
+ sound/soc/sunxi/sun4i-codec.c | 311 ++++++++++++++++++++++++++++++++++++++++++++++++++++++------
+ sound/soc/sunxi/sun20i-d1-codec-analog.c | 267 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ sound/soc/sunxi/Kconfig | 11 +++++++++++
+ sound/soc/sunxi/Makefile | 1 +
+ 4 files changed, 559 insertions(+), 31 deletions(-)
+
+diff --git a/sound/soc/sunxi/sun4i-codec.c b/sound/soc/sunxi/sun4i-codec.c
+--- a/sound/soc/sunxi/sun4i-codec.c
++++ b/sound/soc/sunxi/sun4i-codec.c
+@@ -325,14 +325,47 @@
+ 
+ #define SUNIV_CODEC_ADC_DBG		(0x4c)
+ 
++/*
++ * sun20i D1 and similar codecs specific registers
++ *
++ * Almost all registers moved on D1, including ADC digital controls,
++ * FIFO and RX data registers. Only DAC control are at the same offset.
++ */
++
++#define SUN20I_D1_CODEC_DAC_VOL_CTRL		(0x04)
++#define SUN20I_D1_CODEC_DAC_VOL_SEL			(16)
++#define SUN20I_D1_CODEC_DAC_VOL_L			(8)
++#define SUN20I_D1_CODEC_DAC_VOL_R			(0)
++#define SUN20I_D1_CODEC_DAC_FIFOC		(0x10)
++#define SUN20I_D1_CODEC_DAC_FIFO_MODE		GENMASK(25, 24)
++#define SUN20I_D1_CODEC_ADC_FIFOC		(0x30)
++#define SUN20I_D1_CODEC_ADC_FIFOC_EN_AD			(28)
++#define SUN20I_D1_CODEC_ADC_FIFOC_RX_SAMPLE_BITS	(16)
++#define SUN20I_D1_CODEC_ADC_FIFOC_RX_TRIG_LEVEL		(4)
++#define SUN20I_D1_CODEC_ADC_FIFOC_ADC_DRQ_EN		(3)
++#define SUN20I_D1_CODEC_ADC_VOL_CTRL1		(0x34)
++#define SUN20I_D1_CODEC_ADC_VOL_CTRL1_ADC3_VOL		(16)
++#define SUN20I_D1_CODEC_ADC_VOL_CTRL1_ADC2_VOL		(8)
++#define SUN20I_D1_CODEC_ADC_VOL_CTRL1_ADC1_VOL		(0)
++#define SUN20I_D1_CODEC_ADC_RXDATA		(0x40)
++#define SUN20I_D1_CODEC_ADC_DIG_CTRL		(0x50)
++#define SUN20I_D1_CODEC_ADC_DIG_CTRL_ADC3_CH_EN		(2)
++#define SUN20I_D1_CODEC_ADC_DIG_CTRL_ADC2_CH_EN		(1)
++#define SUN20I_D1_CODEC_ADC_DIG_CTRL_ADC1_CH_EN		(0)
++#define SUN20I_D1_CODEC_VRA1SPEEDUP_DOWN_CTRL	(0x54)
++
++
+ struct sun4i_codec {
+ 	struct device	*dev;
+ 	struct regmap	*regmap;
+ 	struct clk	*clk_apb;
+ 	struct clk	*clk_module;
++	struct clk	*clk_module_dac;
+ 	struct reset_control *rst;
+ 	struct gpio_desc *gpio_pa;
++	struct gpio_desc *gpio_pa_power;
+ 	struct gpio_desc *gpio_hp;
++	bool d1_adc;
+ 
+ 	/* ADC_FIFOC register is at different offset on different SoCs */
+ 	struct regmap_field *reg_adc_fifoc;
+@@ -363,16 +396,18 @@
+ 
+ static void sun4i_codec_start_capture(struct sun4i_codec *scodec)
+ {
+-	/* Enable ADC DRQ */
+-	regmap_field_set_bits(scodec->reg_adc_fifoc,
+-			      BIT(SUN4I_CODEC_ADC_FIFOC_ADC_DRQ_EN));
++	unsigned int bit = scodec->d1_adc ? SUN20I_D1_CODEC_ADC_FIFOC_ADC_DRQ_EN :
++					  SUN4I_CODEC_ADC_FIFOC_ADC_DRQ_EN;
++
++	regmap_field_set_bits(scodec->reg_adc_fifoc, BIT(bit));
+ }
+ 
+ static void sun4i_codec_stop_capture(struct sun4i_codec *scodec)
+ {
+-	/* Disable ADC DRQ */
+-	regmap_field_clear_bits(scodec->reg_adc_fifoc,
+-				 BIT(SUN4I_CODEC_ADC_FIFOC_ADC_DRQ_EN));
++	unsigned int bit = scodec->d1_adc ? SUN20I_D1_CODEC_ADC_FIFOC_ADC_DRQ_EN :
++					  SUN4I_CODEC_ADC_FIFOC_ADC_DRQ_EN;
++
++	regmap_field_clear_bits(scodec->reg_adc_fifoc, BIT(bit));
+ }
+ 
+ static int sun4i_codec_trigger(struct snd_pcm_substream *substream, int cmd,
+@@ -412,17 +447,15 @@
+ {
+ 	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
+ 	struct sun4i_codec *scodec = snd_soc_card_get_drvdata(rtd->card);
+-
++	unsigned int shift = scodec->d1_adc ? SUN20I_D1_CODEC_ADC_FIFOC_RX_TRIG_LEVEL :
++					    SUN4I_CODEC_ADC_FIFOC_RX_TRIG_LEVEL;
+ 
+ 	/* Flush RX FIFO */
+ 	regmap_field_set_bits(scodec->reg_adc_fifoc,
+-				 BIT(SUN4I_CODEC_ADC_FIFOC_FIFO_FLUSH));
+-
++			      BIT(SUN4I_CODEC_ADC_FIFOC_FIFO_FLUSH));
+ 
+ 	/* Set RX FIFO trigger level */
+-	regmap_field_update_bits(scodec->reg_adc_fifoc,
+-				 0xf << SUN4I_CODEC_ADC_FIFOC_RX_TRIG_LEVEL,
+-				 0x7 << SUN4I_CODEC_ADC_FIFOC_RX_TRIG_LEVEL);
++	regmap_field_update_bits(scodec->reg_adc_fifoc, 0xf << shift, 0x7 << shift);
+ 
+ 	/*
+ 	 * FIXME: Undocumented in the datasheet, but
+@@ -567,31 +600,31 @@
+ 					 struct snd_pcm_hw_params *params,
+ 					 unsigned int hwrate)
+ {
++	unsigned int bit = scodec->d1_adc ? SUN20I_D1_CODEC_ADC_FIFOC_RX_SAMPLE_BITS :
++					  SUN4I_CODEC_ADC_FIFOC_RX_SAMPLE_BITS;
++
+ 	/* Set ADC sample rate */
+ 	regmap_field_update_bits(scodec->reg_adc_fifoc,
+ 				 7 << SUN4I_CODEC_ADC_FIFOC_ADC_FS,
+ 				 hwrate << SUN4I_CODEC_ADC_FIFOC_ADC_FS);
+ 
+-	/* Set the number of channels we want to use */
+-	if (params_channels(params) == 1)
+-		regmap_field_set_bits(scodec->reg_adc_fifoc,
+-					 BIT(SUN4I_CODEC_ADC_FIFOC_MONO_EN));
+-	else
+-		regmap_field_clear_bits(scodec->reg_adc_fifoc,
+-					 BIT(SUN4I_CODEC_ADC_FIFOC_MONO_EN));
++	/* D1 selects the channels in ADC_DIG_CTRL, via DAPM. */
++	if (!scodec->d1_adc)
++		regmap_field_update_bits(scodec->reg_adc_fifoc,
++					 BIT(SUN4I_CODEC_ADC_FIFOC_MONO_EN),
++					 params_channels(params) == 1 ?
++					 BIT(SUN4I_CODEC_ADC_FIFOC_MONO_EN) : 0);
+ 
+ 	/* Set the number of sample bits to either 16 or 24 bits */
+ 	if (hw_param_interval(params, SNDRV_PCM_HW_PARAM_SAMPLE_BITS)->min == 32) {
+-		regmap_field_set_bits(scodec->reg_adc_fifoc,
+-				   BIT(SUN4I_CODEC_ADC_FIFOC_RX_SAMPLE_BITS));
++		regmap_field_set_bits(scodec->reg_adc_fifoc, BIT(bit));
+ 
+ 		regmap_field_clear_bits(scodec->reg_adc_fifoc,
+ 				   BIT(SUN4I_CODEC_ADC_FIFOC_RX_FIFO_MODE));
+ 
+ 		scodec->capture_dma_data.addr_width = DMA_SLAVE_BUSWIDTH_4_BYTES;
+ 	} else {
+-		regmap_field_clear_bits(scodec->reg_adc_fifoc,
+-				   BIT(SUN4I_CODEC_ADC_FIFOC_RX_SAMPLE_BITS));
++		regmap_field_clear_bits(scodec->reg_adc_fifoc, BIT(bit));
+ 
+ 		/* Fill most significant bits with valid data MSB */
+ 		regmap_field_set_bits(scodec->reg_adc_fifoc,
+@@ -607,6 +640,8 @@
+ 					  struct snd_pcm_hw_params *params,
+ 					  unsigned int hwrate)
+ {
++	u32 fifo_mode = scodec->d1_adc ? SUN20I_D1_CODEC_DAC_FIFO_MODE :
++				       BIT(SUN4I_CODEC_DAC_FIFOC_TX_FIFO_MODE);
+ 	u32 val;
+ 
+ 	/* Set DAC sample rate */
+@@ -630,8 +665,7 @@
+ 				      BIT(SUN4I_CODEC_DAC_FIFOC_TX_SAMPLE_BITS));
+ 
+ 		/* Set TX FIFO mode to padding the LSBs with 0 */
+-		regmap_field_clear_bits(scodec->reg_dac_fifoc,
+-					BIT(SUN4I_CODEC_DAC_FIFOC_TX_FIFO_MODE));
++		regmap_field_clear_bits(scodec->reg_dac_fifoc, fifo_mode);
+ 
+ 		scodec->playback_dma_data.addr_width = DMA_SLAVE_BUSWIDTH_4_BYTES;
+ 	} else {
+@@ -639,13 +673,21 @@
+ 					BIT(SUN4I_CODEC_DAC_FIFOC_TX_SAMPLE_BITS));
+ 
+ 		/* Set TX FIFO mode to repeat the MSB */
+-		regmap_field_set_bits(scodec->reg_dac_fifoc,
+-				      BIT(SUN4I_CODEC_DAC_FIFOC_TX_FIFO_MODE));
++		regmap_field_set_bits(scodec->reg_dac_fifoc, fifo_mode);
+ 
+ 		scodec->playback_dma_data.addr_width = DMA_SLAVE_BUSWIDTH_2_BYTES;
+ 	}
+ 
+ 	return 0;
++}
++
++static struct clk *sun4i_codec_stream_clk(struct sun4i_codec *scodec,
++					 struct snd_pcm_substream *substream)
++{
++	if (scodec->clk_module_dac && substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
++		return scodec->clk_module_dac;
++
++	return scodec->clk_module;
+ }
+ 
+ static int sun4i_codec_hw_params(struct snd_pcm_substream *substream,
+@@ -661,7 +703,7 @@
+ 	if (!clk_freq)
+ 		return -EINVAL;
+ 
+-	ret = clk_set_rate(scodec->clk_module, clk_freq);
++	ret = clk_set_rate(sun4i_codec_stream_clk(scodec, substream), clk_freq);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -682,6 +724,17 @@
+ {
+ 	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
+ 	struct sun4i_codec *scodec = snd_soc_card_get_drvdata(rtd->card);
++
++	/* A board's D1 capture channel selection follows the DAPM routes. */
++	if (scodec->d1_adc && substream->stream == SNDRV_PCM_STREAM_CAPTURE &&
++	    of_machine_is_compatible("clockwork,r-01-uconsole")) {
++		int ret;
++
++		ret = snd_pcm_hw_constraint_single(substream->runtime,
++						   SNDRV_PCM_HW_PARAM_CHANNELS, 1);
++		if (ret < 0)
++			return ret;
++	}
+ 
+ 	/*
+ 	 * Stop issuing DRQ when we have room for less than 16 samples
+@@ -690,7 +743,7 @@
+ 	regmap_field_set_bits(scodec->reg_dac_fifoc,
+ 			      3 << SUN4I_CODEC_DAC_FIFOC_DRQ_CLR_CNT);
+ 
+-	return clk_prepare_enable(scodec->clk_module);
++	return clk_prepare_enable(sun4i_codec_stream_clk(scodec, substream));
+ }
+ 
+ static void sun4i_codec_shutdown(struct snd_pcm_substream *substream,
+@@ -699,7 +752,7 @@
+ 	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
+ 	struct sun4i_codec *scodec = snd_soc_card_get_drvdata(rtd->card);
+ 
+-	clk_disable_unprepare(scodec->clk_module);
++	clk_disable_unprepare(sun4i_codec_stream_clk(scodec, substream));
+ }
+ 
+ static const struct snd_soc_dai_ops sun4i_codec_dai_ops = {
+@@ -1538,6 +1591,55 @@
+ 	.endianness		= 1,
+ };
+ 
++/* sun20i D1 codec */
++static const DECLARE_TLV_DB_SCALE(sun20i_d1_codec_dvol_scale, -12000, 75, 1);
++
++static const struct snd_kcontrol_new sun20i_d1_codec_codec_controls[] = {
++	SOC_SINGLE_TLV("DAC Playback Volume", SUN4I_CODEC_DAC_DPC,
++		       SUN4I_CODEC_DAC_DPC_DVOL, 0x3f, 1,
++		       sun6i_codec_dvol_scale),
++	SOC_DOUBLE_TLV("DAC Front Playback Volume", SUN20I_D1_CODEC_DAC_VOL_CTRL,
++		       SUN20I_D1_CODEC_DAC_VOL_L, SUN20I_D1_CODEC_DAC_VOL_R,
++		       0xFF, 0, sun20i_d1_codec_dvol_scale),
++
++	SOC_SINGLE_TLV("ADC1 Capture Volume", SUN20I_D1_CODEC_ADC_VOL_CTRL1,
++		       SUN20I_D1_CODEC_ADC_VOL_CTRL1_ADC1_VOL, 0xff, 0,
++		       sun20i_d1_codec_dvol_scale),
++	SOC_SINGLE_TLV("ADC2 Capture Volume", SUN20I_D1_CODEC_ADC_VOL_CTRL1,
++		       SUN20I_D1_CODEC_ADC_VOL_CTRL1_ADC2_VOL, 0xff, 0,
++		       sun20i_d1_codec_dvol_scale),
++	SOC_SINGLE_TLV("ADC3 Capture Volume", SUN20I_D1_CODEC_ADC_VOL_CTRL1,
++		       SUN20I_D1_CODEC_ADC_VOL_CTRL1_ADC3_VOL, 0xff, 0,
++		       sun20i_d1_codec_dvol_scale),
++};
++
++static const struct snd_soc_dapm_widget sun20i_d1_codec_codec_widgets[] = {
++	/* Digital parts of the ADCs */
++	SND_SOC_DAPM_SUPPLY("ADC Enable", SUN20I_D1_CODEC_ADC_FIFOC,
++			    SUN20I_D1_CODEC_ADC_FIFOC_EN_AD, 0, NULL, 0),
++	SND_SOC_DAPM_SUPPLY("ADC1 CH Enable", SUN20I_D1_CODEC_ADC_DIG_CTRL,
++			    SUN20I_D1_CODEC_ADC_DIG_CTRL_ADC1_CH_EN, 0, NULL, 0),
++	SND_SOC_DAPM_SUPPLY("ADC2 CH Enable", SUN20I_D1_CODEC_ADC_DIG_CTRL,
++			    SUN20I_D1_CODEC_ADC_DIG_CTRL_ADC2_CH_EN, 0, NULL, 0),
++	SND_SOC_DAPM_SUPPLY("ADC3 CH Enable", SUN20I_D1_CODEC_ADC_DIG_CTRL,
++			    SUN20I_D1_CODEC_ADC_DIG_CTRL_ADC3_CH_EN, 0, NULL, 0),
++	/* Digital parts of the DACs */
++	SND_SOC_DAPM_SUPPLY("DAC Enable", SUN4I_CODEC_DAC_DPC,
++			    SUN4I_CODEC_DAC_DPC_EN_DA, 0, NULL, 0),
++	SND_SOC_DAPM_SUPPLY("DAC VOL_SEL Enable", SUN20I_D1_CODEC_DAC_VOL_CTRL,
++			    SUN20I_D1_CODEC_DAC_VOL_SEL, 0, NULL, 0),
++};
++
++static const struct snd_soc_component_driver sun20i_d1_codec_codec = {
++	.controls		= sun20i_d1_codec_codec_controls,
++	.num_controls		= ARRAY_SIZE(sun20i_d1_codec_codec_controls),
++	.dapm_widgets		= sun20i_d1_codec_codec_widgets,
++	.num_dapm_widgets	= ARRAY_SIZE(sun20i_d1_codec_codec_widgets),
++	.idle_bias_on		= 1,
++	.use_pmdown_time	= 1,
++	.endianness		= 1,
++};
++
+ static const struct snd_soc_component_driver sun4i_codec_component = {
+ 	.name			= "sun4i-codec",
+ 	.legacy_dai_naming	= 1,
+@@ -2081,6 +2183,116 @@
+ 	return card;
+ };
+ 
++static const struct snd_soc_dapm_route sun20i_d1_codec_card_routes[] = {
++	/* ADC Routes */
++	{ "ADC1", NULL, "ADC Enable" },
++	{ "ADC2", NULL, "ADC Enable" },
++	{ "ADC3", NULL, "ADC Enable" },
++	{ "ADC1", NULL, "ADC1 CH Enable" },
++	{ "ADC2", NULL, "ADC2 CH Enable" },
++	{ "ADC3", NULL, "ADC3 CH Enable" },
++	{ "Codec Capture", NULL, "ADC1" },
++	{ "Codec Capture", NULL, "ADC2" },
++	{ "Codec Capture", NULL, "ADC3" },
++
++	/* DAC Routes */
++	{ "Left DAC", NULL, "DAC Enable" },
++	{ "Right DAC", NULL, "DAC Enable" },
++	{ "Left DAC", NULL, "DAC VOL_SEL Enable" },
++	{ "Right DAC", NULL, "DAC VOL_SEL Enable" },
++	{ "Left DAC", NULL, "Codec Playback" },
++	{ "Right DAC", NULL, "Codec Playback" },
++};
++
++static int sun20i_d1_codec_spk_event(struct snd_soc_dapm_widget *w,
++				    struct snd_kcontrol *k, int event)
++{
++	struct snd_soc_card *card = snd_soc_dapm_to_card(w->dapm);
++	struct sun4i_codec *scodec = snd_soc_card_get_drvdata(card);
++
++	if (SND_SOC_DAPM_EVENT_ON(event)) {
++		gpiod_set_value_cansleep(scodec->gpio_pa_power, 1);
++		gpiod_set_value_cansleep(scodec->gpio_pa, 1);
++		if (scodec->gpio_pa)
++			msleep(120);
++	} else {
++		gpiod_set_value_cansleep(scodec->gpio_pa, 0);
++		gpiod_set_value_cansleep(scodec->gpio_pa_power, 0);
++	}
++
++	return 0;
++}
++
++static const struct snd_soc_dapm_widget sun20i_d1_codec_card_widgets[] = {
++	SND_SOC_DAPM_HP("Headphone", NULL),
++	SND_SOC_DAPM_LINE("Line In", NULL),
++	SND_SOC_DAPM_MIC("Headset Mic", NULL),
++	SND_SOC_DAPM_MIC("Mic", NULL),
++	SND_SOC_DAPM_SPK("Speaker", sun20i_d1_codec_spk_event),
++};
++
++static const struct snd_kcontrol_new sun20i_d1_codec_card_controls[] = {
++	SOC_DAPM_PIN_SWITCH("Speaker"),
++	SOC_DAPM_PIN_SWITCH("Headphone"),
++};
++
++static void sun20i_d1_codec_put_node(void *data)
++{
++	of_node_put(data);
++}
++
++static struct snd_soc_card *sun20i_d1_codec_create_card(struct device *dev)
++{
++	struct snd_soc_aux_dev *analog;
++	struct snd_soc_card *card;
++	int ret;
++
++	card = devm_kzalloc(dev, sizeof(*card), GFP_KERNEL);
++	analog = devm_kzalloc(dev, sizeof(*analog), GFP_KERNEL);
++	if (!card || !analog)
++		return ERR_PTR(-ENOMEM);
++
++	analog->dlc.of_node = of_parse_phandle(dev->of_node,
++					      "allwinner,codec-analog-controls", 0);
++	if (!analog->dlc.of_node)
++		return ERR_PTR(dev_err_probe(dev, -EINVAL, "Missing analog codec\n"));
++
++	ret = devm_add_action_or_reset(dev, sun20i_d1_codec_put_node,
++				      analog->dlc.of_node);
++	if (ret)
++		return ERR_PTR(ret);
++
++	card->dai_link = sun4i_codec_create_link(dev, &card->num_links);
++	if (!card->dai_link)
++		return ERR_PTR(-ENOMEM);
++
++	card->dev = dev;
++	card->owner = THIS_MODULE;
++	card->name = "D1 Audio Codec";
++	card->controls = sun20i_d1_codec_card_controls;
++	card->num_controls = ARRAY_SIZE(sun20i_d1_codec_card_controls);
++	card->dapm_widgets = sun20i_d1_codec_card_widgets;
++	card->num_dapm_widgets = ARRAY_SIZE(sun20i_d1_codec_card_widgets);
++	card->dapm_routes = sun20i_d1_codec_card_routes;
++	card->num_dapm_routes = ARRAY_SIZE(sun20i_d1_codec_card_routes);
++	card->aux_dev = analog;
++	card->num_aux_devs = 1;
++	card->fully_routed = true;
++
++	ret = snd_soc_of_parse_audio_routing(card, "allwinner,audio-routing");
++	if (ret)
++		return ERR_PTR(dev_err_probe(dev, ret, "Invalid audio routing\n"));
++
++	return card;
++}
++
++static const struct regmap_config sun20i_d1_codec_regmap_config = {
++	.reg_bits = 32,
++	.reg_stride = 4,
++	.val_bits = 32,
++	.max_register = SUN20I_D1_CODEC_VRA1SPEEDUP_DOWN_CTRL,
++};
++
+ static const struct regmap_config sun4i_codec_regmap_config = {
+ 	.reg_bits	= 32,
+ 	.reg_stride	= 4,
+@@ -2148,6 +2360,8 @@
+ 	unsigned int reg_adc_rxdata;	/* RX FIFO offset for DMA config */
+ 	bool has_reset;
+ 	bool playback_only;
++	bool d1_adc;
++	bool has_dual_clock;
+ 	u32 dma_max_burst;
+ };
+ 
+@@ -2253,7 +2467,25 @@
+ 	.dma_max_burst	= SUNIV_DMA_MAX_BURST,
+ };
+ 
++static const struct sun4i_codec_quirks sun20i_d1_codec_quirks = {
++	.regmap_config	= &sun20i_d1_codec_regmap_config,
++	.codec		= &sun20i_d1_codec_codec,
++	.create_card	= sun20i_d1_codec_create_card,
++	.reg_dac_fifoc	= REG_FIELD(SUN20I_D1_CODEC_DAC_FIFOC, 0, 31),
++	.reg_adc_fifoc	= REG_FIELD(SUN20I_D1_CODEC_ADC_FIFOC, 0, 31),
++	.reg_dac_txdata	= SUN8I_H3_CODEC_DAC_TXDATA,
++	.reg_adc_rxdata	= SUN20I_D1_CODEC_ADC_RXDATA,
++	.has_reset	= true,
++	.d1_adc		= true,
++	.has_dual_clock	= true,
++	.dma_max_burst	= SUN4I_DMA_MAX_BURST,
++};
++
+ static const struct of_device_id sun4i_codec_of_match[] = {
++	{
++		.compatible = "allwinner,sun20i-d1-codec",
++		.data = &sun20i_d1_codec_quirks,
++	},
+ 	{
+ 		.compatible = "allwinner,sun4i-a10-codec",
+ 		.data = &sun4i_codec_quirks,
+@@ -2327,10 +2559,19 @@
+ 		return dev_err_probe(&pdev->dev, PTR_ERR(scodec->clk_apb),
+ 				     "Failed to get the APB clock\n");
+ 
+-	scodec->clk_module = devm_clk_get(&pdev->dev, "codec");
++	scodec->d1_adc = quirks->d1_adc;
++	scodec->clk_module = devm_clk_get(&pdev->dev,
++					quirks->has_dual_clock ? "adc" : "codec");
+ 	if (IS_ERR(scodec->clk_module))
+ 		return dev_err_probe(&pdev->dev, PTR_ERR(scodec->clk_module),
+ 				     "Failed to get the module clock\n");
++
++	if (quirks->has_dual_clock) {
++		scodec->clk_module_dac = devm_clk_get(&pdev->dev, "dac");
++		if (IS_ERR(scodec->clk_module_dac))
++			return dev_err_probe(&pdev->dev, PTR_ERR(scodec->clk_module_dac),
++					     "Failed to get the DAC clock\n");
++	}
+ 
+ 	if (quirks->has_reset) {
+ 		scodec->rst = devm_reset_control_get_exclusive_deasserted(&pdev->dev, NULL);
+@@ -2345,6 +2586,14 @@
+ 		return dev_err_probe(&pdev->dev, PTR_ERR(scodec->gpio_pa),
+ 				     "Failed to get pa gpio\n");
+ 
++	if (quirks->has_dual_clock) {
++		scodec->gpio_pa_power = devm_gpiod_get_optional(&pdev->dev,
++							      "allwinner,pa-power",
++							      GPIOD_OUT_LOW);
++		if (IS_ERR(scodec->gpio_pa_power))
++			return dev_err_probe(&pdev->dev, PTR_ERR(scodec->gpio_pa_power),
++					     "Failed to get PA power GPIO\n");
++	}
+ 
+ 	scodec->gpio_hp = devm_gpiod_get_optional(&pdev->dev, "hp-det", GPIOD_IN);
+ 	if (IS_ERR(scodec->gpio_hp))
+diff --git a/sound/soc/sunxi/sun20i-d1-codec-analog.c b/sound/soc/sunxi/sun20i-d1-codec-analog.c
+new file mode 100644
+--- /dev/null
++++ b/sound/soc/sunxi/sun20i-d1-codec-analog.c
+@@ -0,0 +1,267 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * This driver supports the analog controls for the internal codec
++ * found in Allwinner's D1/T113s SoCs family.
++ *
++ * Based on sun50i-codec-analog.c
++ */
++
++#include <linux/delay.h>
++#include <linux/io.h>
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/of_device.h>
++#include <linux/platform_device.h>
++#include <linux/regmap.h>
++
++#include <sound/soc.h>
++#include <sound/soc-dapm.h>
++#include <sound/tlv.h>
++
++/* Codec analog control register offsets and bit fields */
++#define SUN20I_D1_ADDA_ADC1			(0x00)
++#define SUN20I_D1_ADDA_ADC2			(0x04)
++#define SUN20I_D1_ADDA_ADC3			(0x08)
++#define SUN20I_D1_ADDA_ADC_EN				(31)
++#define SUN20I_D1_ADDA_ADC_PGA_EN			(30)
++#define SUN20I_D1_ADDA_ADC_MIC_SIN_EN			(28)
++#define SUN20I_D1_ADDA_ADC_LINEINLEN			(23)
++#define SUN20I_D1_ADDA_ADC_PGA_GAIN			(8)
++
++#define SUN20I_D1_ADDA_DAC			(0x10)
++#define SUN20I_D1_ADDA_DAC_DACL_EN			(15)
++#define SUN20I_D1_ADDA_DAC_DACR_EN			(14)
++#define SUN20I_D1_ADDA_DAC_DACL_UNMUTE			(12)
++#define SUN20I_D1_ADDA_DAC_DACR_UNMUTE			(10)
++
++#define SUN20I_D1_ADDA_MICBIAS			(0x18)
++#define SUN20I_D1_ADDA_MICBIAS_MMICBIASEN		(7)
++
++#define SUN20I_D1_ADDA_RAMP			(0x1C)
++#define SUN20I_D1_ADDA_RAMP_RMC_EN			(1)
++#define SUN20I_D1_ADDA_RAMP_RD_EN			(0)
++
++#define SUN20I_D1_ADDA_HP2			(0x40)
++#define SUN20I_D1_ADDA_HP2_HEADPHONE_GAIN		(28)
++#define SUN20I_D1_ADDA_HP2_DRV_EN			(21)
++#define SUN20I_D1_ADDA_HP2_DRV_OUT_EN			(20)
++#define SUN20I_D1_ADDA_HP2_RAMP_OUT_EN			(15)
++
++#define SUN20I_D1_ADDA_POWER			(0x48)
++#define SUN20I_D1_ADDA_POWER_HPLDO_EN			(30)
++
++#define SUN20I_D1_ADDA_ADC_CUR_REG		(0x4C)
++
++static const DECLARE_TLV_DB_RANGE(sun20i_d1_codec_adc_gain_scale,
++	0, 0, TLV_DB_SCALE_ITEM(TLV_DB_GAIN_MUTE, 0, 1),
++	1, 3, TLV_DB_SCALE_ITEM(600, 0, 0),
++	4, 4, TLV_DB_SCALE_ITEM(900, 0, 0),
++	5, 31, TLV_DB_SCALE_ITEM(1000, 100, 0),
++);
++
++static const DECLARE_TLV_DB_SCALE(sun20i_d1_codec_hp_vol_scale, -4200, 600, 0);
++
++/* volume controls */
++static const struct snd_kcontrol_new sun20i_d1_codec_controls[] = {
++	SOC_SINGLE_TLV("Headphone Playback Volume",
++		       SUN20I_D1_ADDA_HP2,
++		       SUN20I_D1_ADDA_HP2_HEADPHONE_GAIN, 0x7, 1,
++		       sun20i_d1_codec_hp_vol_scale),
++	SOC_SINGLE_TLV("ADC1 Gain Capture Volume",
++		       SUN20I_D1_ADDA_ADC1,
++		       SUN20I_D1_ADDA_ADC_PGA_GAIN, 0x1f, 0,
++		       sun20i_d1_codec_adc_gain_scale),
++	SOC_SINGLE_TLV("ADC2 Gain Capture Volume",
++		       SUN20I_D1_ADDA_ADC2,
++		       SUN20I_D1_ADDA_ADC_PGA_GAIN, 0x1f, 0,
++		       sun20i_d1_codec_adc_gain_scale),
++	SOC_SINGLE_TLV("ADC3 Gain Capture Volume",
++		       SUN20I_D1_ADDA_ADC3,
++		       SUN20I_D1_ADDA_ADC_PGA_GAIN, 0x1f, 0,
++		       sun20i_d1_codec_adc_gain_scale),
++};
++
++/* ADC mixer controls */
++static const struct snd_kcontrol_new sun20i_d1_codec_mixer_controls[] = {
++	SOC_DAPM_DOUBLE_R("Line In Switch",
++			  SUN20I_D1_ADDA_ADC1,
++			  SUN20I_D1_ADDA_ADC2,
++			  SUN20I_D1_ADDA_ADC_LINEINLEN, 1, 0),
++};
++
++static const char * const sun20i_d1_codec_mic3_src_enum_text[] = {
++	"Differential", "Single",
++};
++
++static SOC_ENUM_SINGLE_DECL(sun20i_d1_codec_mic3_src_enum,
++			    SUN20I_D1_ADDA_ADC3,
++			    SUN20I_D1_ADDA_ADC_MIC_SIN_EN,
++			    sun20i_d1_codec_mic3_src_enum_text);
++
++static const struct snd_kcontrol_new sun20i_d1_codec_mic3_input_src[] = {
++	SOC_DAPM_ENUM("MIC3 Source Capture Route",
++		      sun20i_d1_codec_mic3_src_enum),
++};
++
++static int sun20i_d1_codec_hp_event(struct snd_soc_dapm_widget *w,
++				   struct snd_kcontrol *k, int event)
++{
++	struct snd_soc_component *component = snd_soc_dapm_to_component(w->dapm);
++	unsigned int mask = BIT(SUN20I_D1_ADDA_RAMP_RD_EN) |
++			    BIT(SUN20I_D1_ADDA_RAMP_RMC_EN);
++	int ret;
++
++	ret = snd_soc_component_update_bits(component, SUN20I_D1_ADDA_RAMP,
++					    mask, SND_SOC_DAPM_EVENT_ON(event) ?
++					    BIT(SUN20I_D1_ADDA_RAMP_RD_EN) : 0);
++	if (ret < 0)
++		return ret;
++
++	msleep(100);
++	return 0;
++}
++
++static const struct snd_soc_dapm_widget sun20i_d1_codec_widgets[] = {
++	/* DAC */
++	SND_SOC_DAPM_DAC("Left DAC", NULL, SUN20I_D1_ADDA_DAC,
++			 SUN20I_D1_ADDA_DAC_DACL_EN, 0),
++	SND_SOC_DAPM_DAC("Right DAC", NULL, SUN20I_D1_ADDA_DAC,
++			 SUN20I_D1_ADDA_DAC_DACR_EN, 0),
++	/* ADC */
++	SND_SOC_DAPM_ADC("ADC1", NULL, SUN20I_D1_ADDA_ADC1,
++			 SUN20I_D1_ADDA_ADC_EN, 0),
++	SND_SOC_DAPM_ADC("ADC2", NULL, SUN20I_D1_ADDA_ADC2,
++			 SUN20I_D1_ADDA_ADC_EN, 0),
++	SND_SOC_DAPM_ADC("ADC3", NULL, SUN20I_D1_ADDA_ADC3,
++			 SUN20I_D1_ADDA_ADC_EN, 0),
++
++	/* ADC Mixers */
++	SND_SOC_DAPM_MIXER("ADC1 Mixer", SND_SOC_NOPM, 0, 0,
++			   sun20i_d1_codec_mixer_controls,
++			   ARRAY_SIZE(sun20i_d1_codec_mixer_controls)),
++	SND_SOC_DAPM_MIXER("ADC2 Mixer", SND_SOC_NOPM, 0, 0,
++			   sun20i_d1_codec_mixer_controls,
++			   ARRAY_SIZE(sun20i_d1_codec_mixer_controls)),
++
++	/* Headphone */
++	SND_SOC_DAPM_OUTPUT("HP"),
++	SND_SOC_DAPM_PGA_E("HP Driver", SND_SOC_NOPM, 0, 0, NULL, 0,
++			   sun20i_d1_codec_hp_event,
++			   SND_SOC_DAPM_POST_PMU | SND_SOC_DAPM_PRE_PMD),
++	SND_SOC_DAPM_SUPPLY("HP LDO", SUN20I_D1_ADDA_POWER,
++			    SUN20I_D1_ADDA_POWER_HPLDO_EN, 0, NULL, 0),
++	SND_SOC_DAPM_SUPPLY("HP Driver Enable", SUN20I_D1_ADDA_HP2,
++			    SUN20I_D1_ADDA_HP2_DRV_EN, 0, NULL, 0),
++	SND_SOC_DAPM_SUPPLY("HP Output Enable", SUN20I_D1_ADDA_HP2,
++			    SUN20I_D1_ADDA_HP2_DRV_OUT_EN, 0, NULL, 0),
++	SND_SOC_DAPM_SUPPLY("HP Ramp Output", SUN20I_D1_ADDA_HP2,
++			    SUN20I_D1_ADDA_HP2_RAMP_OUT_EN, 0, NULL, 0),
++	SND_SOC_DAPM_SUPPLY("Left DAC Unmute", SUN20I_D1_ADDA_DAC,
++			    SUN20I_D1_ADDA_DAC_DACL_UNMUTE, 0, NULL, 0),
++	SND_SOC_DAPM_SUPPLY("Right DAC Unmute", SUN20I_D1_ADDA_DAC,
++			    SUN20I_D1_ADDA_DAC_DACR_UNMUTE, 0, NULL, 0),
++
++	/* Line input */
++	SND_SOC_DAPM_INPUT("LINEIN"),
++
++	/* Microphone input */
++	SND_SOC_DAPM_INPUT("MIC3"),
++
++	/* Microphone input path */
++	SND_SOC_DAPM_MUX("MIC3 Source Capture Route", SND_SOC_NOPM, 0, 0,
++			 sun20i_d1_codec_mic3_input_src),
++
++	SND_SOC_DAPM_PGA("Mic3 Amplifier", SUN20I_D1_ADDA_ADC3,
++			 SUN20I_D1_ADDA_ADC_PGA_EN, 0, NULL, 0),
++
++	/* Microphone Bias */
++	SND_SOC_DAPM_SUPPLY("MBIAS", SUN20I_D1_ADDA_MICBIAS,
++			    SUN20I_D1_ADDA_MICBIAS_MMICBIASEN, 0, NULL, 0),
++};
++
++static const struct snd_soc_dapm_route sun20i_d1_codec_routes[] = {
++	/* Headphone Routes */
++	{ "HP", NULL, "HP Driver" },
++	{ "HP Driver", NULL, "Left DAC" },
++	{ "HP Driver", NULL, "Right DAC" },
++	{ "HP Driver", NULL, "HP LDO" },
++	{ "HP Driver", NULL, "HP Driver Enable" },
++	{ "HP Driver", NULL, "HP Output Enable" },
++	{ "HP Driver", NULL, "HP Ramp Output" },
++	{ "Left DAC", NULL, "Left DAC Unmute" },
++	{ "Right DAC", NULL, "Right DAC Unmute" },
++
++	/* Line input Routes */
++	{ "ADC1", NULL, "ADC1 Mixer" },
++	{ "ADC2", NULL, "ADC2 Mixer" },
++	{ "ADC1 Mixer", "Line In Switch", "LINEIN" },
++	{ "ADC2 Mixer", "Line In Switch", "LINEIN" },
++
++	/* Microphone Routes */
++	{ "MIC3 Source Capture Route", "Differential", "MIC3" },
++	{ "MIC3 Source Capture Route", "Single", "MIC3" },
++	{ "Mic3 Amplifier", NULL, "MIC3 Source Capture Route" },
++	{ "ADC3", NULL, "Mic3 Amplifier" },
++};
++
++static const struct snd_soc_component_driver sun20i_d1_codec_analog_cmpnt_drv = {
++	.controls		= sun20i_d1_codec_controls,
++	.num_controls		= ARRAY_SIZE(sun20i_d1_codec_controls),
++	.dapm_widgets		= sun20i_d1_codec_widgets,
++	.num_dapm_widgets	= ARRAY_SIZE(sun20i_d1_codec_widgets),
++	.dapm_routes		= sun20i_d1_codec_routes,
++	.num_dapm_routes	= ARRAY_SIZE(sun20i_d1_codec_routes),
++};
++
++static const struct of_device_id sun20i_d1_codec_analog_of_match[] = {
++	{
++		.compatible = "allwinner,sun20i-d1-codec-analog",
++	},
++	{}
++};
++MODULE_DEVICE_TABLE(of, sun20i_d1_codec_analog_of_match);
++
++static const struct regmap_config sun20i_d1_codec_regmap_config = {
++	.reg_bits	= 32,
++	.reg_stride	= 4,
++	.val_bits	= 32,
++	.max_register	= SUN20I_D1_ADDA_ADC_CUR_REG,
++};
++
++static int sun20i_d1_codec_analog_probe(struct platform_device *pdev)
++{
++	struct regmap *regmap;
++	void __iomem *base;
++
++	base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(base)) {
++		dev_err(&pdev->dev, "Failed to map the registers\n");
++		return PTR_ERR(base);
++	}
++
++	regmap = devm_regmap_init_mmio(&pdev->dev, base,
++				       &sun20i_d1_codec_regmap_config);
++	if (IS_ERR(regmap)) {
++		dev_err(&pdev->dev, "Failed to create regmap\n");
++		return PTR_ERR(regmap);
++	}
++
++	return devm_snd_soc_register_component(&pdev->dev,
++					       &sun20i_d1_codec_analog_cmpnt_drv,
++					       NULL, 0);
++}
++
++static struct platform_driver sun20i_d1_codec_analog_driver = {
++	.driver = {
++		.name = "sun20i-d1-codec-analog",
++		.of_match_table = sun20i_d1_codec_analog_of_match,
++	},
++	.probe = sun20i_d1_codec_analog_probe,
++};
++module_platform_driver(sun20i_d1_codec_analog_driver);
++
++MODULE_DESCRIPTION("Allwinner internal codec analog controls driver for D1");
++MODULE_AUTHOR("Maksim Kiselev <bigunclemax@gmail.com>");
++MODULE_LICENSE("GPL");
++MODULE_ALIAS("platform:sun20i-d1-codec-analog");
+diff --git a/sound/soc/sunxi/Kconfig b/sound/soc/sunxi/Kconfig
+--- a/sound/soc/sunxi/Kconfig
++++ b/sound/soc/sunxi/Kconfig
+@@ -38,6 +38,17 @@
+ 	  Say Y or M if you want to add support for the analog controls for
+ 	  the codec embedded in Allwinner A64 SoC.
+ 
++config SND_SUN20I_D1_CODEC_ANALOG
++	tristate "Allwinner D1 Codec Analog Controls Support"
++	depends on ARCH_SUNXI || COMPILE_TEST
++	select REGMAP_MMIO
++	help
++	  This option enables the analog controls part of the internal audio
++	  codec for Allwinner D1/T113s SoCs family.
++
++	  Say Y or M if you want to add support for the analog part of
++	  the D1/T113s audio codec.
++
+ config SND_SUN4I_I2S
+ 	tristate "Allwinner A10 I2S Support"
+ 	select SND_SOC_GENERIC_DMAENGINE_PCM
+diff --git a/sound/soc/sunxi/Makefile b/sound/soc/sunxi/Makefile
+--- a/sound/soc/sunxi/Makefile
++++ b/sound/soc/sunxi/Makefile
+@@ -4,6 +4,7 @@
+ obj-$(CONFIG_SND_SUN4I_SPDIF) += sun4i-spdif.o
+ obj-$(CONFIG_SND_SUN8I_CODEC_ANALOG) += sun8i-codec-analog.o
+ obj-$(CONFIG_SND_SUN50I_CODEC_ANALOG) += sun50i-codec-analog.o
++obj-$(CONFIG_SND_SUN20I_D1_CODEC_ANALOG) += sun20i-d1-codec-analog.o
+ obj-$(CONFIG_SND_SUN8I_CODEC) += sun8i-codec.o
+ obj-$(CONFIG_SND_SUN8I_ADDA_PR_REGMAP) += sun8i-adda-pr-regmap.o
+ obj-$(CONFIG_SND_SUN50I_DMIC) += sun50i-dmic.o

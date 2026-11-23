@@ -1,0 +1,31 @@
+# Config fragment for the build gate (docs/design-patches.md section 6, step 5).
+#
+# Not the shipped config -- that is kernel-arch's.  This enables exactly the
+# drivers the series adds or changes, so that "git am series/*.patch" is followed
+# by a build that compiles the code the patches contain rather than only the
+# device trees.  Merge it onto the release defconfig:
+#
+#   scripts/kconfig/merge_config.sh -m arch/riscv/configs/defconfig \
+#       /path/to/uconsole-r01-patches/ci/boot-config.fragment
+#   make ARCH=riscv CROSS_COMPILE=... olddefconfig
+#
+# regen.sh --verify does this, builds Image dtbs modules, and then asserts every
+# symbol below holds the value written here in the resulting .config, so a
+# dependency that stops being met is a failure, not a silently dropped driver.
+#
+# The two DRM symbols stay =m because arch/riscv/configs/defconfig sets
+# CONFIG_DRM=m; a tristate cannot be =y under a =m dependency, and the gate
+# builds modules so the panel and DSI code is compiled either way.
+CONFIG_DRM_SUN4I=m
+CONFIG_DRM_PANEL_JADARD_JD9365DA_H3=m
+CONFIG_BACKLIGHT_CLASS_DEVICE=y
+CONFIG_BACKLIGHT_OCP8178=y
+CONFIG_SND_SUN4I_CODEC=y
+CONFIG_SND_SUN20I_D1_CODEC_ANALOG=y
+CONFIG_MFD_AXP20X=y
+CONFIG_AXP20X_ADC=y
+CONFIG_IIO=y
+CONFIG_CHARGER_AXP20X=y
+CONFIG_MMC_SUNXI=y
+CONFIG_PHY_SUN4I_USB=y
+CONFIG_SUN20I_D1_CCU=y

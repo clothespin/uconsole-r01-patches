@@ -1,0 +1,110 @@
+From 46fc7be9e1a4e0bd48ea8e41c4fc7475b4e36530 Mon Sep 17 00:00:00 2001
+From: clothespin <clothespin@clothesp.in>
+Date: Sun, 22 Nov 2026 12:00:00 +0000
+Subject: [PATCH 0007/19] ASoC: dt-bindings: allow the D1 codec in allwinner,sun4i-a10-codec
+
+The D1 codec is the sun4i-a10 codec block with a different set of analog
+controls, so it can share the existing binding instead of getting a
+near-duplicate one: list allwinner,sun20i-d1-codec and make the analog
+control properties conditional on the variant that has them.
+
+Without this the D1 codec node cannot be described at all; the binding is
+what stops an incompatible set of properties from being accepted.
+
+Signed-off-by: clothespin <clothespin@clothesp.in>
+---
+ Documentation/devicetree/bindings/sound/allwinner,sun4i-a10-codec.yaml | 55 ++++++++++++++++++++++++++++++++++++++++++++++++-------
+ 1 file changed, 48 insertions(+), 7 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/sound/allwinner,sun4i-a10-codec.yaml b/Documentation/devicetree/bindings/sound/allwinner,sun4i-a10-codec.yaml
+--- a/Documentation/devicetree/bindings/sound/allwinner,sun4i-a10-codec.yaml
++++ b/Documentation/devicetree/bindings/sound/allwinner,sun4i-a10-codec.yaml
+@@ -24,6 +24,7 @@
+       - allwinner,sun8i-v3s-codec
+       - allwinner,sun50i-h616-codec
+       - allwinner,suniv-f1c100s-codec
++      - allwinner,sun20i-d1-codec
+ 
+   reg:
+     maxItems: 1
+@@ -32,14 +33,12 @@
+     maxItems: 1
+ 
+   clocks:
+-    items:
+-      - description: Bus Clock
+-      - description: Module Clock
++    minItems: 2
++    maxItems: 3
+ 
+   clock-names:
+-    items:
+-      - const: apb
+-      - const: codec
++    minItems: 2
++    maxItems: 3
+ 
+   dmas:
+     oneOf:
+@@ -96,11 +95,15 @@
+ 
+   allwinner,codec-analog-controls:
+     $ref: /schemas/types.yaml#/definitions/phandle
+-    description: Phandle to the codec analog controls in the PRCM
++    description: Phandle to the codec analog controls
+ 
+   allwinner,pa-gpios:
+     maxItems: 1
+     description: GPIO to enable the external amplifier
++
++  allwinner,pa-power-gpios:
++    maxItems: 1
++    description: GPIO that powers the external amplifier before it is enabled
+ 
+   hp-det-gpios:
+     maxItems: 1
+@@ -118,6 +121,44 @@
+ 
+ allOf:
+   - $ref: dai-common.yaml#
++  - if:
++      properties:
++        compatible:
++          const: allwinner,sun20i-d1-codec
++
++    then:
++      properties:
++        clocks:
++          items:
++            - description: Bus Clock
++            - description: ADC Module Clock
++            - description: DAC Module Clock
++
++        clock-names:
++          items:
++            - const: apb
++            - const: adc
++            - const: dac
++
++      required:
++        - resets
++        - allwinner,codec-analog-controls
++        - allwinner,audio-routing
++
++    else:
++      properties:
++        clocks:
++          items:
++            - description: Bus Clock
++            - description: Module Clock
++
++        clock-names:
++          items:
++            - const: apb
++            - const: codec
++
++        allwinner,pa-power-gpios: false
++
+   - if:
+       properties:
+         compatible:

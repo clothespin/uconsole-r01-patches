@@ -1,0 +1,57 @@
+From 52cb5f4ab84acea87537d74cefee7ce89022b404 Mon Sep 17 00:00:00 2001
+From: clothespin <clothespin@clothesp.in>
+Date: Sun, 22 Nov 2026 12:00:00 +0000
+Subject: [PATCH 0006/19] clk: sunxi-ng: sun20i-d1: lower PLL_AUDIO0's minimum rate
+
+PLL_AUDIO0's minimum rate of 180 MHz sits above the 44.1 kHz-family
+sigma-delta rate, so a 44.1 kHz request is clamped upward and the audio
+clocks cannot pass a rate change to the PLL at all.
+
+Lower the floor to include 90.3168 MHz and let the audio and dmic clocks
+propagate rate changes to the PLL with CLK_SET_RATE_PARENT, which is what
+both the codec and the dmic consumers expect.
+
+Signed-off-by: clothespin <clothespin@clothesp.in>
+---
+ drivers/clk/sunxi-ng/ccu-sun20i-d1.c | 9 +++++----
+ 1 file changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/clk/sunxi-ng/ccu-sun20i-d1.c b/drivers/clk/sunxi-ng/ccu-sun20i-d1.c
+--- a/drivers/clk/sunxi-ng/ccu-sun20i-d1.c
++++ b/drivers/clk/sunxi-ng/ccu-sun20i-d1.c
+@@ -179,7 +179,8 @@
+ 	.m		= _SUNXI_CCU_DIV(16, 6),
+ 	.sdm		= _SUNXI_CCU_SDM(pll_audio0_sdm_table, BIT(24),
+ 					 0x178, BIT(31)),
+-	.min_rate	= 180000000U,
++	/* Include the 44.1 kHz-family sigma-delta rate above. */
++	.min_rate	= 90316800U,
+ 	.max_rate	= 3000000000U,
+ 	.common		= {
+ 		.reg		= 0x078,
+@@ -196,7 +197,7 @@
+ static CLK_FIXED_FACTOR_HWS(pll_audio0_2x_clk, "pll-audio0-2x",
+ 			    pll_audio0_4x_hws, 2, 1, 0);
+ static CLK_FIXED_FACTOR_HWS(pll_audio0_clk, "pll-audio0",
+-			    pll_audio0_4x_hws, 4, 1, 0);
++			    pll_audio0_4x_hws, 4, 1, CLK_SET_RATE_PARENT);
+ 
+ /*
+  * PLL_AUDIO1 doesn't need Fractional-N. The output is usually 614.4 MHz for
+@@ -621,14 +622,14 @@
+ 				     8, 2,	/* P */
+ 				     24, 3,	/* mux */
+ 				     BIT(31),	/* gate */
+-				     0);
++				     CLK_SET_RATE_PARENT);
+ 
+ static SUNXI_CCU_MP_HW_WITH_MUX_GATE(audio_adc_clk, "audio-adc", dmic_codec_parents, 0xa54,
+ 				     0, 5,	/* M */
+ 				     8, 2,	/* P */
+ 				     24, 3,	/* mux */
+ 				     BIT(31),	/* gate */
+-				     0);
++				     CLK_SET_RATE_PARENT);
+ 
+ static SUNXI_CCU_GATE_HWS(bus_audio_clk, "bus-audio", apb0_hws,
+ 			  0xa5c, BIT(0), 0);

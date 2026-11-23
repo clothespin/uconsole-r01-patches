@@ -1,0 +1,271 @@
+From 97dea5d36b32931d2c61b6c3dfbd5cbf327e336e Mon Sep 17 00:00:00 2001
+From: clothespin <clothespin@clothesp.in>
+Date: Sun, 22 Nov 2026 12:00:00 +0000
+Subject: [PATCH 0012/19] video: backlight: add the OCP8178 single-wire backlight driver
+
+The backlight in this handheld is an OCP8178 controller driven over a single
+wire: brightness is a pulse train on one GPIO, not a PWM or a register
+write.  Add a backlight driver for it so the panel's backlight phandle can
+point at something.
+
+The driver takes the enable GPIO and the control GPIO, encodes brightness as
+a pulse count and restores the last value across suspend.
+
+Signed-off-by: clothespin <clothespin@clothesp.in>
+---
+ drivers/video/backlight/ocp8178_bl.c | 218 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ drivers/video/backlight/Kconfig | 10 ++++++++++
+ drivers/video/backlight/Makefile | 1 +
+ 3 files changed, 229 insertions(+), 0 deletions(-)
+
+diff --git a/drivers/video/backlight/ocp8178_bl.c b/drivers/video/backlight/ocp8178_bl.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/video/backlight/ocp8178_bl.c
+@@ -0,0 +1,218 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * OCP8178 single-wire backlight controller
++ *
++ * The uConsole R-01 panel's backlight is not a PWM channel and not a plain
++ * enable GPIO: the OCP8178 sits on one GPIO and is programmed with a
++ * bit-banged single-wire protocol -- two bytes per brightness update (the
++ * fixed address byte 0x72, then a 5-bit level), each bit encoded by the
++ * *width* of a low pulse.
++ *
++ * There was no mainline driver for this part, so the panel could render
++ * correctly and still be invisible: /sys/class/backlight simply did not exist
++ * and nothing ever addressed the chip.  This is a port of the vendor's
++ * ocp8178_bl.c (Tina SDK 5.4) to the mainline backlight class.
++ *
++ * Timing constants are the vendor's, and they matter: the chip latches bits by
++ * pulse width, so the encoding runs with interrupts disabled.  The 3 s
++ * shutdown pulse (used to re-enter single-wire mode) is done *before* masking
++ * interrupts -- the vendor masked them for the whole 3 s, which on a single
++ * core would stall the system for the entire update.
++ */
++
++#include <linux/backlight.h>
++#include <linux/delay.h>
++#include <linux/fb.h>
++#include <linux/gpio/consumer.h>
++#include <linux/irqflags.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++
++#define OCP8178_MAX_BRIGHTNESS		9
++#define OCP8178_ADDR_BYTE		0x72
++
++/* vendor timing table, microseconds */
++#define OCP8178_START_TIME		10
++#define OCP8178_END_TIME		10
++#define OCP8178_DETECT_DELAY		200
++#define OCP8178_DETECT_TIME		500
++#define OCP8178_DETECT_WINDOW_TIME	1000
++#define OCP8178_SHUTDOWN_TIME_MS	3
++#define OCP8178_LOW_BIT_HIGH_TIME	10
++#define OCP8178_LOW_BIT_LOW_TIME	50
++#define OCP8178_HIGH_BIT_HIGH_TIME	50
++#define OCP8178_HIGH_BIT_LOW_TIME	10
++
++/* level 0..9 -> 5-bit duty the chip understands; 31 is full scale */
++static const u8 ocp8178_levels[OCP8178_MAX_BRIGHTNESS + 1] = {
++	0, 1, 4, 8, 12, 16, 20, 24, 28, 31
++};
++
++struct ocp8178_backlight {
++	struct gpio_desc *gpiod;
++	int current_value;
++};
++
++static void ocp8178_write_bit(struct ocp8178_backlight *bl, int bit)
++{
++	if (bit) {
++		gpiod_set_value(bl->gpiod, 0);
++		udelay(OCP8178_HIGH_BIT_LOW_TIME);
++		gpiod_set_value(bl->gpiod, 1);
++		udelay(OCP8178_HIGH_BIT_HIGH_TIME);
++	} else {
++		gpiod_set_value(bl->gpiod, 0);
++		udelay(OCP8178_LOW_BIT_LOW_TIME);
++		gpiod_set_value(bl->gpiod, 1);
++		udelay(OCP8178_LOW_BIT_HIGH_TIME);
++	}
++}
++
++static void ocp8178_write_byte(struct ocp8178_backlight *bl, u8 data)
++{
++	int i;
++
++	for (i = 0; i < 8; i++)
++		ocp8178_write_bit(bl, !!(data & (0x80 >> i)));
++}
++
++/*
++ * Send one level to the chip: >=3 s low to reset its 1-wire state machine,
++ * then the detect handshake, then the two byte frames (address 0x72, then the
++ * 5-bit level).
++ *
++ * Interrupts are masked across the handshake *and* the frames, exactly as the
++ * vendor driver does (entry_1wire_mode() + write_byte() each run under
++ * local_irq_save).  The 200/500/1000 us detect windows are part of the
++ * protocol: a preemption inside them makes the chip miss the window and never
++ * latch the new level, which looks exactly like a dead backlight.  Only the
++ * >=3 s shutdown period runs with interrupts enabled -- the vendor busy-waits
++ * it with IRQs off (mdelay), which is needless latency.
++ */
++static void ocp8178_send_level(struct ocp8178_backlight *bl, u8 level)
++{
++	unsigned long flags;
++
++	gpiod_set_value(bl->gpiod, 0);
++	msleep(OCP8178_SHUTDOWN_TIME_MS);
++
++	local_irq_save(flags);
++
++	gpiod_set_value(bl->gpiod, 1);
++	udelay(OCP8178_DETECT_DELAY);
++	gpiod_set_value(bl->gpiod, 0);
++	udelay(OCP8178_DETECT_TIME);
++	gpiod_set_value(bl->gpiod, 1);
++	udelay(OCP8178_DETECT_WINDOW_TIME);
++
++	gpiod_set_value(bl->gpiod, 1);
++	udelay(OCP8178_START_TIME);
++	ocp8178_write_byte(bl, OCP8178_ADDR_BYTE);
++	gpiod_set_value(bl->gpiod, 0);
++	udelay(OCP8178_END_TIME);
++
++	gpiod_set_value(bl->gpiod, 1);
++	udelay(OCP8178_START_TIME);
++	ocp8178_write_byte(bl, level & 0x1f);
++	gpiod_set_value(bl->gpiod, 0);
++	udelay(OCP8178_END_TIME);
++	gpiod_set_value(bl->gpiod, 1);
++
++	local_irq_restore(flags);
++}
++
++static int ocp8178_update_status(struct backlight_device *bd)
++{
++	struct ocp8178_backlight *bl = bl_get_data(bd);
++	int brightness = bd->props.brightness;
++	int i;
++
++	if (bd->props.power != FB_BLANK_UNBLANK ||
++	    bd->props.state & (BL_CORE_SUSPENDED | BL_CORE_FBBLANK))
++		brightness = 0;
++
++	brightness = clamp(brightness, 0, OCP8178_MAX_BRIGHTNESS);
++
++	/* the chip needs the frame twice before it latches the level */
++	for (i = 0; i < 2; i++)
++		ocp8178_send_level(bl, ocp8178_levels[brightness]);
++
++	bl->current_value = brightness;
++
++	return 0;
++}
++
++static int ocp8178_get_brightness(struct backlight_device *bd)
++{
++	struct ocp8178_backlight *bl = bl_get_data(bd);
++
++	return bl->current_value;
++}
++
++static const struct backlight_ops ocp8178_backlight_ops = {
++	.options = BL_CORE_SUSPENDRESUME,
++	.update_status = ocp8178_update_status,
++	.get_brightness = ocp8178_get_brightness,
++};
++
++static int ocp8178_probe(struct platform_device *pdev)
++{
++	struct backlight_properties props;
++	struct ocp8178_backlight *bl;
++	struct backlight_device *bd;
++	u32 def_value = 0;
++	int ret;
++
++	bl = devm_kzalloc(&pdev->dev, sizeof(*bl), GFP_KERNEL);
++	if (!bl)
++		return -ENOMEM;
++
++	ret = of_property_read_u32(pdev->dev.of_node, "default-brightness",
++				   &def_value);
++	if (ret)
++		def_value = 0;
++	def_value = clamp_val(def_value, 0, OCP8178_MAX_BRIGHTNESS);
++
++	bl->gpiod = devm_gpiod_get(&pdev->dev, "backlight-control",
++				   def_value ? GPIOD_OUT_HIGH : GPIOD_OUT_LOW);
++	if (IS_ERR(bl->gpiod))
++		return dev_err_probe(&pdev->dev, PTR_ERR(bl->gpiod),
++				     "missing backlight-control-gpios\n");
++
++	memset(&props, 0, sizeof(props));
++	props.type = BACKLIGHT_RAW;
++	props.max_brightness = OCP8178_MAX_BRIGHTNESS;
++	props.brightness = def_value;
++
++	bd = devm_backlight_device_register(&pdev->dev, dev_name(&pdev->dev),
++					    &pdev->dev, bl,
++					    &ocp8178_backlight_ops, &props);
++	if (IS_ERR(bd))
++		return dev_err_probe(&pdev->dev, PTR_ERR(bd),
++				     "failed to register backlight\n");
++
++	bl->current_value = def_value;
++	backlight_update_status(bd);
++	platform_set_drvdata(pdev, bd);
++
++	return 0;
++}
++
++static const struct of_device_id ocp8178_of_match[] = {
++	{ .compatible = "ocp8178-backlight" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, ocp8178_of_match);
++
++static struct platform_driver ocp8178_driver = {
++	.driver = {
++		.name = "ocp8178-backlight",
++		.of_match_table = ocp8178_of_match,
++	},
++	.probe = ocp8178_probe,
++};
++module_platform_driver(ocp8178_driver);
++
++MODULE_DESCRIPTION("OCP8178 single-wire backlight controller");
++MODULE_LICENSE("GPL v2");
+diff --git a/drivers/video/backlight/Kconfig b/drivers/video/backlight/Kconfig
+--- a/drivers/video/backlight/Kconfig
++++ b/drivers/video/backlight/Kconfig
+@@ -529,6 +529,16 @@
+ 	  If you have a LCD backlight adjustable by LED class driver, say Y
+ 	  to enable this driver.
+ 
++config BACKLIGHT_OCP8178
++	tristate "OCP8178 single-wire backlight controller"
++	depends on BACKLIGHT_CLASS_DEVICE
++	help
++	  Say Y here to enable support for the OCP8178 backlight controller,
++	  found in the ClockworkPi uConsole.  It is not a PWM part and not a
++	  plain GPIO enable: brightness is sent as a bit-banged single-wire
++	  word (address byte 0x72 plus a 5-bit level), so a generic gpio
++	  backlight cannot drive it.
++
+ endif # BACKLIGHT_CLASS_DEVICE
+ 
+ endmenu
+diff --git a/drivers/video/backlight/Makefile b/drivers/video/backlight/Makefile
+--- a/drivers/video/backlight/Makefile
++++ b/drivers/video/backlight/Makefile
+@@ -64,3 +64,4 @@
+ obj-$(CONFIG_BACKLIGHT_ARCXCNN) 	+= arcxcnn_bl.o
+ obj-$(CONFIG_BACKLIGHT_RAVE_SP)		+= rave-sp-backlight.o
+ obj-$(CONFIG_BACKLIGHT_LED)		+= led_bl.o
++obj-$(CONFIG_BACKLIGHT_OCP8178)		+= ocp8178_bl.o

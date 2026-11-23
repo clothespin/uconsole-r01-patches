@@ -1,0 +1,61 @@
+From 6fb5c16a912f211c0ed98a75eadc0327fd98b9df Mon Sep 17 00:00:00 2001
+From: clothespin <clothespin@clothesp.in>
+Date: Sun, 22 Nov 2026 12:00:00 +0000
+Subject: [PATCH 0017/19] drm/sun4i: tcon: choose the D1 mixer index from the SoC compatible
+
+The probe-order index of a TCON is used as the id of the mixer that feeds
+it.  That assumption does not hold on the D1: TCON TOP routes mixer0 to
+tcon_tv0 (HDMI) and mixer1 to tcon_lcd0, while tcon_lcd0 is the first TCON
+to probe and so gets index 0 -- the mixer that is not wired to it.  The
+result is a display that comes up with the wrong plane routing and a picture
+nothing can fix from userspace.
+
+Complement the index on the SoCs whose compatible says the routing is
+inverted, instead of adding another boolean to the driver data: the
+condition is a property of the instance, and the compatibles are already
+there.
+
+Signed-off-by: clothespin <clothespin@clothesp.in>
+---
+ drivers/gpu/drm/sun4i/sun4i_tcon.c | 20 ++++++++++++++++++--
+ 1 file changed, 18 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/gpu/drm/sun4i/sun4i_tcon.c b/drivers/gpu/drm/sun4i/sun4i_tcon.c
+--- a/drivers/gpu/drm/sun4i/sun4i_tcon.c
++++ b/drivers/gpu/drm/sun4i/sun4i_tcon.c
+@@ -1033,6 +1033,18 @@
+ 		++size;
+ 
+ 	return size;
++}
++
++/*
++ * The probe-order index is also assumed to be the id of the mixer feeding this
++ * TCON. That does not hold on the D1: there TCON TOP routes mixer0 to tcon_tv0
++ * (HDMI) and mixer1 to tcon_lcd0, while tcon_lcd0 is the first TCON to probe
++ * and therefore gets index 0 - the mixer that is not wired to it. Complement the
++ * index on the SoCs whose compatible says so.
++ */
++static bool sun4i_tcon_mixer_index_inverted(struct device_node *node)
++{
++	return of_device_is_compatible(node, "allwinner,sun20i-d1-tcon-lcd");
+ }
+ 
+ /*
+@@ -1097,10 +1109,14 @@
+ 		 * TCON TOP, remaining 2 TCONs can't be connected to anything
+ 		 * anyway.
+ 		 */
+-		if (sun4i_tcon_connected_to_tcon_top(node))
++		if (sun4i_tcon_connected_to_tcon_top(node)) {
+ 			id = sun4i_tcon_get_index(drv);
+-		else
++
++			if (sun4i_tcon_mixer_index_inverted(node))
++				id = 1 - id;
++		} else {
+ 			id = sun4i_tcon_of_get_id_from_port(port);
++		}
+ 
+ 		/* Get our engine by matching our ID */
+ 		engine = sun4i_tcon_get_engine_by_id(drv, id);

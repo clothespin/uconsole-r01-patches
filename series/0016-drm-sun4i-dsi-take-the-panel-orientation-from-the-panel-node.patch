@@ -1,0 +1,80 @@
+From d917c35aee74687d233599976cdfb583a12ee68c Mon Sep 17 00:00:00 2001
+From: clothespin <clothespin@clothesp.in>
+Date: Sun, 22 Nov 2026 12:00:00 +0000
+Subject: [PATCH 0016/19] drm/sun4i: dsi: take the panel orientation from the panel node
+
+The panel is mounted rotated in this handheld, and the rotation is a property
+of the panel's device-tree node rather than of the host.  Read it with
+drm_of_get_panel_orientation() and hand it to the connector, so userspace
+gets the orientation through the standard property instead of a quirk.
+
+The error path of the DSI probe gains an err_cleanup_encoder label so the
+encoder and connector are torn down when the orientation lookup fails after
+they were created.
+
+Signed-off-by: clothespin <clothespin@clothesp.in>
+---
+ drivers/gpu/drm/sun4i/sun6i_mipi_dsi.c | 26 +++++++++++++++++++++++++-
+ 1 file changed, 25 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/sun4i/sun6i_mipi_dsi.c b/drivers/gpu/drm/sun4i/sun6i_mipi_dsi.c
+--- a/drivers/gpu/drm/sun4i/sun6i_mipi_dsi.c
++++ b/drivers/gpu/drm/sun4i/sun6i_mipi_dsi.c
+@@ -24,6 +24,7 @@
+ #include <drm/drm_atomic_helper.h>
+ #include <drm/drm_encoder.h>
+ #include <drm/drm_mipi_dsi.h>
++#include <drm/drm_of.h>
+ #include <drm/drm_panel.h>
+ #include <drm/drm_print.h>
+ #include <drm/drm_probe_helper.h>
+@@ -1099,9 +1100,26 @@
+ static int sun6i_dsi_bind(struct device *dev, struct device *master,
+ 			 void *data)
+ {
++	enum drm_panel_orientation orientation = DRM_MODE_PANEL_ORIENTATION_UNKNOWN;
+ 	struct drm_device *drm = data;
+ 	struct sun6i_dsi *dsi = dev_get_drvdata(dev);
+ 	int ret;
++
++	/*
++	 * Publish the immutable orientation before DRM registration.
++	 * The directly connected panel attaches only after registration,
++	 * so read its mounting angle from the DSI child node here.
++	 */
++	for_each_available_child_of_node_scoped(dev->of_node, child) {
++		if (!of_node_name_eq(child, "panel") ||
++		    !of_property_present(child, "rotation"))
++			continue;
++
++		ret = drm_of_get_panel_orientation(child, &orientation);
++		if (ret)
++			return dev_err_probe(dev, ret, "Invalid panel rotation\n");
++		break;
++	}
+ 
+ 	drm_encoder_helper_add(&dsi->encoder,
+ 			       &sun6i_dsi_enc_helper_funcs);
+@@ -1121,8 +1139,12 @@
+ 	if (ret) {
+ 		dev_err(dsi->dev,
+ 			"Couldn't initialise the DSI connector\n");
++		goto err_cleanup_encoder;
++	}
++
++	ret = drm_connector_set_panel_orientation(&dsi->connector, orientation);
++	if (ret)
+ 		goto err_cleanup_connector;
+-	}
+ 
+ 	drm_connector_attach_encoder(&dsi->connector, &dsi->encoder);
+ 
+@@ -1131,6 +1153,8 @@
+ 	return 0;
+ 
+ err_cleanup_connector:
++	drm_connector_cleanup(&dsi->connector);
++err_cleanup_encoder:
+ 	drm_encoder_cleanup(&dsi->encoder);
+ 	return ret;
+ }

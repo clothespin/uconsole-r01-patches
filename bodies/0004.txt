@@ -1,0 +1,9 @@
+mmc_of_parse() does not read voltage-ranges (that is
+mmc_of_parse_voltage(), which this driver never calls), so ocr_avail is
+populated only through a vmmc regulator.  A board whose card power is an
+always-on rail, or whose description omits vmmc-supply, is then left with
+ocr_avail == 0 and mmc_select_voltage() rejects every card with -EINVAL:
+"error -22 whilst initialising SD card", no root, and a silent panic.
+
+These controllers are fixed at 3.3 V unless a regulator says otherwise, so
+default the mask when nothing else set it.

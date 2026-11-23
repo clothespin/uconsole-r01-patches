@@ -1,0 +1,52 @@
+From 10fa01f9876a3cb5d841ae383622fe089fc0bf03 Mon Sep 17 00:00:00 2001
+From: clothespin <clothespin@clothesp.in>
+Date: Sun, 22 Nov 2026 12:00:00 +0000
+Subject: [PATCH 0003/19] power: supply: axp20x_ac_power: tolerate a missing regmap IRQ domain
+
+When the AXP interrupt controller could not be created, regmap_irqc is NULL
+and regmap_irq_get_virq() dereferences it from deferred_probe_work_func,
+which panics the kernel before the USB gadget exists -- that is, with no
+console to report it.
+
+The supply itself only needs the regmap, so register it and skip the
+notification path, warning once.  An IRQ that maps to no virq is skipped
+for the same reason instead of being requested with a non-positive number.
+
+Signed-off-by: clothespin <clothespin@clothesp.in>
+---
+ drivers/power/supply/axp20x_ac_power.c | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+), 0 deletions(-)
+
+diff --git a/drivers/power/supply/axp20x_ac_power.c b/drivers/power/supply/axp20x_ac_power.c
+--- a/drivers/power/supply/axp20x_ac_power.c
++++ b/drivers/power/supply/axp20x_ac_power.c
+@@ -379,7 +379,29 @@
+ 		if (irq < 0)
+ 			return irq;
+ 
++		/*
++		 * The mfd may have no regmap irq chip at all: axp20x_device_probe()
++		 * only builds one when the interrupt line was both described in DT
++		 * and successfully requested.  This used to be a NULL dereference
++		 * here -- regmap_irq_get_virq(NULL, ...) -- which panicked the kernel
++		 * from inside deferred_probe_work_func, i.e. before the USB gadget
++		 * existed and therefore with no console to say so.
++		 * The supply itself is already registered (it only needs the
++		 * regmap), so leave it working and skip the notification path.
++		 */
++		if (!axp20x->regmap_irqc) {
++			dev_warn(&pdev->dev,
++				 "no AXP interrupt controller; AC status will not be notified\n");
++			return 0;
++		}
++
+ 		power->irqs[i] = regmap_irq_get_virq(axp20x->regmap_irqc, irq);
++		if (power->irqs[i] <= 0) {
++			dev_warn(&pdev->dev, "no virq for %s, skipping\n",
++				 axp_data->irq_names[i]);
++			continue;
++		}
++
+ 		ret = devm_request_any_context_irq(&pdev->dev, power->irqs[i],
+ 						   axp20x_ac_power_irq, 0,
+ 						   DRVNAME, power);

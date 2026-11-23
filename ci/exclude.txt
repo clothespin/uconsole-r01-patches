@@ -1,0 +1,97 @@
+# Paths that are not part of the series, as measured (lab/status/kernel-delta.md).
+# Applied to the tree-vs-pristine audit only -- never to a patch-generating diff,
+# because a series hunk is cut from an allowlisted path, not from this list.
+#
+# compiler / kbuild outputs
+*.o
+*.cmd
+*.d
+*.a
+*.su
+*.order
+*.mod
+*.mod.*
+*.ko
+*.tmp
+*.lds
+*.bin
+.tmp_*
+# top-level build products
+vmlinux*
+Image
+System.map
+Module.symvers
+modules.builtin*
+.config
+.config.old
+.version
+# generated trees (headers, vdso, dtbs-list manifests)
+include/config
+include/generated
+arch/riscv/include/generated
+.dtbs-list
+*.dtb
+*.dtbo
+*.dtb.S
+vdso*
+# generated sources mixed into source trees
+*.asn1.c
+*.asn1.h
+dtc-lexer.lex.c
+dtc-parser.tab.*
+lexer.lex.c
+parser.tab.*
+consolemap_deftbl.c
+defkeymap.c
+ucs_*_table.h
+*_names.h
+# debris
+*.orig
+*.rej
+*~
+# ---------------------------------------------------------------------------
+# Gaps the audit exposed on 2026-11-22.  The design's pattern list is written
+# from an older snapshot; the live tree also carries the kbuild outputs below,
+# and without patterns for them the filtered count is 84 instead of the 27 the
+# manifest owns.  Every line names an artifact class, not a source file, so the
+# audit still reports exactly the manifest paths and nothing else.
+.checked-atomic-*
+.vmlinux.export.c
+dtbs-list
+asm-offsets.s
+bounds.s
+rq-offsets.s
+*vdso*
+purgatory.chk
+purgatory.ro
+extract-cert
+signing_key.x509
+x509_certificate_list
+scsi_devinfo_tbl.c
+conmakehash
+utsversion-tmp.h
+config_data
+config_data.gz
+crc32table.h
+gen_crc32table
+oid_registry_data.c
+shipped-certs.c
+scripts/asn1_compiler
+scripts/basic/fixdep
+scripts/dtc/dtc
+scripts/dtc/fdtoverlay
+scripts/kallsyms
+scripts/kconfig/conf
+scripts/mod/mk_elfconfig
+scripts/mod/modpost
+scripts/selinux/mdp/mdp
+scripts/sorttable
+scripts/tracepoint-update
+security/selinux/av_permissions.h
+security/selinux/flask.h
+security/selinux/genheaders
+usr/gen_init_cpio
+usr/initramfs_data.cpio
+usr/initramfs_inc_data
+devicetable-offsets.*
+elfconfig.h

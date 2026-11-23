@@ -1,0 +1,79 @@
+From 9eec43156af8c12d95970704316ed0435685f699 Mon Sep 17 00:00:00 2001
+From: clothespin <clothespin@clothesp.in>
+Date: Sun, 22 Nov 2026 12:00:00 +0000
+Subject: [PATCH 0002/19] mfd: axp20x: keep probing when the PMIC interrupt is unusable
+
+The AXP221 interrupt line cannot be requested until its pin is muxed to
+gpio_in, so regmap_add_irq_chip() fails with -EINVAL.  Upstream treats that
+as fatal for the whole mfd probe, which removes every cell including the
+regulators: no reg_dcdc1, no SD root filesystem, and no console to say so.
+
+Keep the full cell list for the AXP221 even when no interrupt is usable, so
+the cells that only need the regmap (the ADC above all) still bind, and
+treat a failing interrupt as non-fatal.  IRQ-only consumers defer or fail
+on their own, and the power-supply driver is made to cope separately.
+
+Signed-off-by: clothespin <clothespin@clothesp.in>
+---
+ drivers/mfd/axp20x.c | 34 +++++++++++++++++++++++++++++-----
+ 1 file changed, 29 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/mfd/axp20x.c b/drivers/mfd/axp20x.c
+--- a/drivers/mfd/axp20x.c
++++ b/drivers/mfd/axp20x.c
+@@ -1384,8 +1384,14 @@
+ 	 * since IRQs are required by some drivers.
+ 	 * The default is the safe "regulator-only", as this works fine without
+ 	 * an interrupt specified.
++	 *
++	 * R01 local: on the Clockwork uConsole the AXP221 IRQ line does not map
++	 * (interrupts = <4 9 LEVEL_LOW> in the board DTS, PE9), so this fallback
++	 * dropped the axp22x-adc cell and left the board with no current/voltage
++	 * telemetry at all.  The ADC needs no IRQ, so keep the full cell list for
++	 * this variant; the battery/power-supply cells simply fail to bind.
+ 	 */
+-	if (axp20x->irq <= 0) {
++	if (axp20x->irq <= 0 && axp20x->variant != AXP221_ID) {
+ 		if (cells_no_irq) {
+ 			axp20x->nr_cells = nr_cells_no_irq;
+ 			axp20x->cells = cells_no_irq;
+@@ -1443,9 +1449,26 @@
+ 				-1, axp20x->regmap_irq_chip,
+ 				&axp20x->regmap_irqc);
+ 		if (ret) {
+-			dev_err(axp20x->dev, "failed to add irq chip: %d\n",
+-				ret);
+-			return ret;
++			/*
++			 * Treat a failing interrupt as non-fatal.
++			 *
++			 * Upstream assumes the IRQ line is usable whenever the DT
++			 * describes one.  On this board the AXP221 IRQ lands on PE9,
++			 * and sunxi_pinctrl_gpio_get_direction() returns -EINVAL until
++			 * that pin is muxed to gpio_in, so
++			 * gpiochip_lock_as_irq() -> request_irq() fails with -EINVAL
++			 * and the WHOLE mfd probe aborted -- which means no
++			 * reg_dcdc1, no SD root filesystem, and a boot that dies
++			 * before any console exists.  The regulators do not need the
++			 * interrupt, so log it and carry on; the IRQ-only consumers
++			 * (battery, charger, PEK) defer or fail on their own, and
++			 * axp20x_ac_power_probe() gets a NULL regmap_irqc which it
++			 * must not trust either.
++			 */
++			dev_warn(axp20x->dev,
++				 "failed to add irq chip: %d (continuing without interrupts)\n",
++				 ret);
++			axp20x->regmap_irqc = NULL;
+ 		}
+ 	}
+ 
+@@ -1454,7 +1477,8 @@
+ 
+ 	if (ret) {
+ 		dev_err(axp20x->dev, "failed to add MFD devices: %d\n", ret);
+-		regmap_del_irq_chip(axp20x->irq, axp20x->regmap_irqc);
++		if (axp20x->regmap_irqc)
++			regmap_del_irq_chip(axp20x->irq, axp20x->regmap_irqc);
+ 		return ret;
+ 	}
+ 

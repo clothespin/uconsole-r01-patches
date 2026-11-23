@@ -1,0 +1,7 @@
+PLL_AUDIO0's minimum rate of 180 MHz sits above the 44.1 kHz-family
+sigma-delta rate, so a 44.1 kHz request is clamped upward and the audio
+clocks cannot pass a rate change to the PLL at all.
+
+Lower the floor to include 90.3168 MHz and let the audio and dmic clocks
+propagate rate changes to the PLL with CLK_SET_RATE_PARENT, which is what
+both the codec and the dmic consumers expect.

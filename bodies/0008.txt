@@ -1,0 +1,8 @@
+The analog half of the D1 codec (headphone and microphone controls, a
+syscon child of the codec node) is a separate device with its own register
+map, so it needs its own binding: allwinner,sun20i-d1-codec-analog, a
+simple syscon with a compatible list.
+
+Keeping it separate from the codec binding lets boards describe only the
+parts they wire up, and lets the driver be probed as its own platform
+device on the codec's regmap.

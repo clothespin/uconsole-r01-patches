@@ -1,0 +1,9 @@
+The TCON TOP provides the DSI's "mod" clock, but its clock provider was
+registered from .bind(), which only runs once every component of the display
+engine has bound.  The DSI defers until the provider exists, the provider
+waits for the DSI: an unresolvable EPROBE_DEFER cycle that leaves the
+display absent with no error beyond a stream of deferrals.
+
+Register the provider at probe time instead -- it only needs its device-tree
+parent, which the clock framework resolves without any component -- and undo
+it on the error and remove paths.

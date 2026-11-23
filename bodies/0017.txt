@@ -1,0 +1,11 @@
+The probe-order index of a TCON is used as the id of the mixer that feeds
+it.  That assumption does not hold on the D1: TCON TOP routes mixer0 to
+tcon_tv0 (HDMI) and mixer1 to tcon_lcd0, while tcon_lcd0 is the first TCON
+to probe and so gets index 0 -- the mixer that is not wired to it.  The
+result is a display that comes up with the wrong plane routing and a picture
+nothing can fix from userspace.
+
+Complement the index on the SoCs whose compatible says the routing is
+inverted, instead of adding another boolean to the driver data: the
+condition is a property of the instance, and the compatibles are already
+there.

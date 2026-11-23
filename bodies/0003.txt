@@ -1,0 +1,8 @@
+When the AXP interrupt controller could not be created, regmap_irqc is NULL
+and regmap_irq_get_virq() dereferences it from deferred_probe_work_func,
+which panics the kernel before the USB gadget exists -- that is, with no
+console to report it.
+
+The supply itself only needs the regmap, so register it and skip the
+notification path, warning once.  An IRQ that maps to no virq is skipped
+for the same reason instead of being requested with a non-positive number.

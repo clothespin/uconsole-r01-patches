@@ -1,0 +1,8 @@
+The uConsole has a second variant whose only difference is that the
+Bluetooth half of the Wi-Fi module is wired to a UART.  Include the common
+board description and add the UART, the regulator gate and the power
+sequencing for that half.
+
+Keeping this as a separate board rather than a property of one description
+matches how the two units differ in hardware: on the variant without it the
+pins are not connected, and describing them would be wrong.

@@ -1,0 +1,82 @@
+From cdb4d10093ba601a6a9700d19c606cb6753e4546 Mon Sep 17 00:00:00 2001
+From: clothespin <clothespin@clothesp.in>
+Date: Sun, 22 Nov 2026 12:00:00 +0000
+Subject: [PATCH 0001/19] riscv: emulate fence.tso when Ztso is not advertised
+
+The D1's C906 core implements neither Ztso nor the "hint" behaviour for
+fence.tso, so any binary containing the instruction takes SIGILL on its
+first atomic operation.  A toolchain that emits -mfence-tso for rv64gc by
+default therefore produces userspace that dies on this SoC for reasons
+that look nothing like a fence problem.
+
+Emulate the instruction in the illegal-instruction handler rather than
+advertising Ztso: the encoding is fixed, the emulation only strengthens
+the fence, and the kernel's own barriers stay as they are.  Advertising
+Ztso would claim hardware the core does not have.
+
+Signed-off-by: clothespin <clothespin@clothesp.in>
+---
+ arch/riscv/kernel/traps.c | 37 ++++++++++++++++++++++++++++++++++---
+ 1 file changed, 34 insertions(+), 3 deletions(-)
+
+diff --git a/arch/riscv/kernel/traps.c b/arch/riscv/kernel/traps.c
+--- a/arch/riscv/kernel/traps.c
++++ b/arch/riscv/kernel/traps.c
+@@ -167,6 +167,34 @@
+ DO_ERROR_INFO(do_trap_insn_fault,
+ 	SIGSEGV, SEGV_ACCERR, "instruction access fault");
+ 
++/*
++ * fence.tso emulation for harts without Ztso (T-Head C906 in the Allwinner D1).
++ *
++ * GCC >= 16 defaults to -mfence-tso even when -march does not advertise ztso, so
++ * every C++ binary built for rv64gc with that toolchain (Arch's nodejs, for one)
++ * contains `fence.tso` in its text and dies with SIGILL on this SoC: the C906 does
++ * not treat it as a hint.  Encoding 0x8330000f is fixed (fm=1000), so it can be
++ * recognised and retired as a full `fence iorw, iorw`, which is at least as strong
++ * as the TSO fence the program asked for.
++ */
++#define INSN_FENCE_TSO		0x8330000f
++
++static bool emulate_fence_tso(struct pt_regs *regs)
++{
++	u32 insn;
++
++	if (__get_user(insn, (u32 __user *)regs->epc))
++		return false;
++	if (insn != INSN_FENCE_TSO)
++		return false;
++
++	asm volatile("fence iorw, iorw" ::: "memory");
++	regs->epc += 4;
++	pr_info_once("emulating fence.tso (no Ztso on this hart)\n");
++
++	return true;
++}
++
+ asmlinkage __visible __trap_section void do_trap_insn_illegal(struct pt_regs *regs)
+ {
+ 	bool handled;
+@@ -175,7 +203,9 @@
+ 		irqentry_enter_from_user_mode(regs);
+ 		local_irq_enable();
+ 
+-		handled = riscv_v_first_use_handler(regs);
++		handled = emulate_fence_tso(regs);
++		if (!handled)
++			handled = riscv_v_first_use_handler(regs);
+ 		if (!handled)
+ 			do_trap_error(regs, SIGILL, ILL_ILLOPC, regs->epc,
+ 				      "Oops - illegal instruction");
+@@ -185,8 +215,9 @@
+ 	} else {
+ 		irqentry_state_t state = irqentry_nmi_enter(regs);
+ 
+-		do_trap_error(regs, SIGILL, ILL_ILLOPC, regs->epc,
+-			      "Oops - illegal instruction");
++		if (!emulate_fence_tso(regs))
++			do_trap_error(regs, SIGILL, ILL_ILLOPC, regs->epc,
++				      "Oops - illegal instruction");
+ 
+ 		irqentry_nmi_exit(regs, state);
+ 	}

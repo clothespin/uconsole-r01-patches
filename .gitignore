@@ -1,0 +1,7 @@
+# scratch dirs the tools create
+/work/
+/scratch/
+/tmp/
+*.orig
+*.rej
+__pycache__/

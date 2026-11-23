@@ -1,0 +1,3 @@
+Add the codec node and its analog child to the D1 SoC description with the
+clocks and resets the block needs, so a board only has to wire its pins and
+supplies.

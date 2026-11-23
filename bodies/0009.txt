@@ -1,0 +1,14 @@
+Add the driver for the D1/T113 codec's analog controls and teach
+sun4i-codec about the D1's register layout: the codec's digital part is the
+same block as before, the analog controls and their power sequencing are
+not.
+
+The two are separate devices in the description, so the analog driver
+registers itself from the codec's child node and takes the parent regmap.
+Both are enabled in Kconfig and the Makefile; the analog driver is
+selectable on its own so a board that only uses the digital half does not
+have to build it.
+
+The DAP (digital audio processing) block of the codec is not covered here: its
+registers are undocumented for this SoC, so the driver leaves them at their
+reset values rather than encode guesses.

@@ -1,0 +1,39 @@
+# uconsole-r01 series manifest - the design of record for regen.sh.
+# Tabs separate the seven columns; # starts a comment line.
+#
+#  1 n             four-digit apply order, contiguous from 0001
+#  2 subject       subsystem: lowercase imperative summary, <= 72 chars
+#  3 paths         whitespace-separated (binding filenames contain commas).
+#                  `path` = the patch owns every hunk of it.
+#                  `path@<hunk-id>` = only that hunk.  `path@<hunk-id>#k` =
+#                  only the k-th added line of that (pure addition) hunk, for
+#                  adjacent lines that must land in different patches; the
+#                  selected lines of a hunk, in series order, must reproduce
+#                  the hunk exactly.  A hunk id is the first 8 hex characters
+#                  of the SHA-1 of the @@ header plus the +/- lines.
+#  4 from          provenance: new, or the superseded lab patch file
+#  5 signed-off-by the trailer written into the patch
+#  6 date          mail Date header, fixed so regeneration is byte-stable
+#  7 commit        the 40-hex id on the mail From line; sha1 of this row, so
+#                  it is stable and is not a commit in any tree
+#
+#n	subject	paths	from	signed-off-by	date	commit
+0001	riscv: emulate fence.tso when Ztso is not advertised	arch/riscv/kernel/traps.c	new	clothespin <clothespin@clothesp.in>	Sun, 22 Nov 2026 12:00:00 +0000	cdb4d10093ba601a6a9700d19c606cb6753e4546
+0002	mfd: axp20x: keep probing when the PMIC interrupt is unusable	drivers/mfd/axp20x.c	new	clothespin <clothespin@clothesp.in>	Sun, 22 Nov 2026 12:00:00 +0000	9eec43156af8c12d95970704316ed0435685f699
+0003	power: supply: axp20x_ac_power: tolerate a missing regmap IRQ domain	drivers/power/supply/axp20x_ac_power.c	new	clothespin <clothespin@clothesp.in>	Sun, 22 Nov 2026 12:00:00 +0000	10fa01f9876a3cb5d841ae383622fe089fc0bf03
+0004	mmc: sunxi-mmc: default the OCR mask when DT provides no vmmc	drivers/mmc/host/sunxi-mmc.c	new	clothespin <clothespin@clothesp.in>	Sun, 22 Nov 2026 12:00:00 +0000	e4dc92ab8b950d2a15a241fd96a32c19b289b968
+0005	phy: allwinner: sun4i-usb: warn on an unusable VBUS supply	drivers/phy/allwinner/phy-sun4i-usb.c	new	clothespin <clothespin@clothesp.in>	Sun, 22 Nov 2026 12:00:00 +0000	0692df45221414a0f7709604ca125b602c1c45bb
+0006	clk: sunxi-ng: sun20i-d1: lower PLL_AUDIO0's minimum rate	drivers/clk/sunxi-ng/ccu-sun20i-d1.c	mainline-d1-uconsole-audio.patch	clothespin <clothespin@clothesp.in>	Sun, 22 Nov 2026 12:00:00 +0000	52cb5f4ab84acea87537d74cefee7ce89022b404
+0007	ASoC: dt-bindings: allow the D1 codec in allwinner,sun4i-a10-codec	Documentation/devicetree/bindings/sound/allwinner,sun4i-a10-codec.yaml	mainline-d1-uconsole-audio.patch	clothespin <clothespin@clothesp.in>	Sun, 22 Nov 2026 12:00:00 +0000	46fc7be9e1a4e0bd48ea8e41c4fc7475b4e36530
+0008	ASoC: dt-bindings: add allwinner,sun20i-d1-codec-analog	Documentation/devicetree/bindings/sound/allwinner,sun20i-d1-codec-analog.yaml	mainline-d1-uconsole-audio.patch	clothespin <clothespin@clothesp.in>	Sun, 22 Nov 2026 12:00:00 +0000	a536698029c672b7722ebdc15500491b6c8b480d
+0009	ASoC: sunxi: add the D1/T113 codec and its analog controls	sound/soc/sunxi/sun4i-codec.c sound/soc/sunxi/sun20i-d1-codec-analog.c sound/soc/sunxi/Kconfig sound/soc/sunxi/Makefile	mainline-d1-uconsole-audio.patch	clothespin <clothespin@clothesp.in>	Sun, 22 Nov 2026 12:00:00 +0000	c8f8c69a41d168a027c69cbd90d475dce105ca36
+0010	riscv: dts: allwinner: d1: add the audio codec node	arch/riscv/boot/dts/allwinner/sunxi-d1s-t113.dtsi	mainline-d1-uconsole-audio.patch	clothespin <clothespin@clothesp.in>	Sun, 22 Nov 2026 12:00:00 +0000	3c8202bd8693e2f88badff10bbc15301b32c07b7
+0011	drm/panel: add the Jadard JD9365DA-H3 DSI panel	drivers/gpu/drm/panel/panel-jadard-jd9365da-h3.c	new	clothespin <clothespin@clothesp.in>	Sun, 22 Nov 2026 12:00:00 +0000	3aefc7ba7ba95012a432b1d073f8792a87e18b59
+0012	video: backlight: add the OCP8178 single-wire backlight driver	drivers/video/backlight/ocp8178_bl.c drivers/video/backlight/Kconfig drivers/video/backlight/Makefile	new	clothespin <clothespin@clothesp.in>	Sun, 22 Nov 2026 12:00:00 +0000	97dea5d36b32931d2c61b6c3dfbd5cbf327e336e
+0013	drm/sun4i: tcon-top: register the clock provider during probe	drivers/gpu/drm/sun4i/sun8i_tcon_top.c	new	clothespin <clothespin@clothesp.in>	Sun, 22 Nov 2026 12:00:00 +0000	cb463c551da4b07259cb2ce8aee25485634d2edd
+0014	drm/sun4i: dsi: take vblank from the DSI controller in video mode	drivers/gpu/drm/sun4i/sun6i_mipi_dsi.c@c6d8ff88+a222a1c3+096422a2+24fd813d+873465d4+3fa87afc+03a415de+2a8d409a+15652eaf+2d01bb69+24bef16c drivers/gpu/drm/sun4i/sun6i_mipi_dsi.h drivers/gpu/drm/sun4i/sun4i_crtc.c drivers/gpu/drm/sun4i/sun4i_crtc.h	mainline-d1-lcd-b79-to-b81.patch	clothespin <clothespin@clothesp.in>	Sun, 22 Nov 2026 12:00:00 +0000	e2b4f86a35389a48739628d124dad401da2a97ae
+0015	drm/sun4i: tcon: add the D1 video-mode timing path	drivers/gpu/drm/sun4i/sun4i_tcon.c@ea28f280+60950cb4+1091616a+9f300e24+78bc9b0f+430b981a+d1381ff4+3c2eaa0f drivers/gpu/drm/sun4i/sun4i_tcon.h	mainline-d1-lcd-b79-to-b81.patch	clothespin <clothespin@clothesp.in>	Sun, 22 Nov 2026 12:00:00 +0000	546e9f1f7fc95c57f2f6634808214ff4c0677e90
+0016	drm/sun4i: dsi: take the panel orientation from the panel node	drivers/gpu/drm/sun4i/sun6i_mipi_dsi.c@56c804ef+0280fb76+bf7bc9ea+57e91312	mainline-d1-lcd-orientation.patch	clothespin <clothespin@clothesp.in>	Sun, 22 Nov 2026 12:00:00 +0000	d917c35aee74687d233599976cdfb583a12ee68c
+0017	drm/sun4i: tcon: choose the D1 mixer index from the SoC compatible	drivers/gpu/drm/sun4i/sun4i_tcon.c@3659b12c+04f273c6	new	clothespin <clothespin@clothesp.in>	Sun, 22 Nov 2026 12:00:00 +0000	6fb5c16a912f211c0ed98a75eadc0327fd98b9df
+0018	riscv: dts: allwinner: add the ClockworkPi uConsole board	arch/riscv/boot/dts/allwinner/sun20i-d1-clockworkpi-uconsole.dts arch/riscv/boot/dts/allwinner/Makefile@d527beec#1	mainline-d1-lcd-b79-to-b81.patch, mainline-d1-lcd-orientation.patch, mainline-d1-uconsole-audio.patch	clothespin <clothespin@clothesp.in>	Sun, 22 Nov 2026 12:00:00 +0000	dc7ff5139ce2fc2ddce64f6099b1bae5daa6f33f
+0019	riscv: dts: allwinner: uconsole: add a Bluetooth-enabled variant	arch/riscv/boot/dts/allwinner/sun20i-d1-clockworkpi-uconsole-bt.dts arch/riscv/boot/dts/allwinner/Makefile@d527beec#2	new	clothespin <clothespin@clothesp.in>	Sun, 22 Nov 2026 12:00:00 +0000	210d62e3e3beeebd7172dfc2edf269382bde9c58

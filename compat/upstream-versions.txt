@@ -1,0 +1,7 @@
+# The kernel release the series applies to, and the sha256 regen.sh checks when
+# --pristine is given as a tarball.  Measured, not copied from a download page:
+# this is the tarball the lab's build tree was created from, so a reviewer who
+# obtains the same release from kernel.org can compare the digest.
+#
+# version  sha256
+7.3.5      8f293f83d54f0b7b9be56863ebc5e4ea79d73e530b4ae55c572be97ef39f0990

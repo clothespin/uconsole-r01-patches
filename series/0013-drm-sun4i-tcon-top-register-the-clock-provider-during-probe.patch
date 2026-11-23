@@ -1,0 +1,82 @@
+From cb463c551da4b07259cb2ce8aee25485634d2edd Mon Sep 17 00:00:00 2001
+From: clothespin <clothespin@clothesp.in>
+Date: Sun, 22 Nov 2026 12:00:00 +0000
+Subject: [PATCH 0013/19] drm/sun4i: tcon-top: register the clock provider during probe
+
+The TCON TOP provides the DSI's "mod" clock, but its clock provider was
+registered from .bind(), which only runs once every component of the display
+engine has bound.  The DSI defers until the provider exists, the provider
+waits for the DSI: an unresolvable EPROBE_DEFER cycle that leaves the
+display absent with no error beyond a stream of deferrals.
+
+Register the provider at probe time instead -- it only needs its device-tree
+parent, which the clock framework resolves without any component -- and undo
+it on the error and remove paths.
+
+Signed-off-by: clothespin <clothespin@clothesp.in>
+---
+ drivers/gpu/drm/sun4i/sun8i_tcon_top.c | 33 ++++++++++++++++++++++++++++++---
+ 1 file changed, 30 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/gpu/drm/sun4i/sun8i_tcon_top.c b/drivers/gpu/drm/sun4i/sun8i_tcon_top.c
+--- a/drivers/gpu/drm/sun4i/sun8i_tcon_top.c
++++ b/drivers/gpu/drm/sun4i/sun8i_tcon_top.c
+@@ -171,8 +171,16 @@
+ 				    bit, 0, lock);
+ };
+ 
+-static int sun8i_tcon_top_bind(struct device *dev, struct device *master,
+-			       void *data)
++/*
++ * The TCON TOP clock provider used to be registered in .bind(), which is only
++ * called once *every* component of the display engine is bound.  On D1 the DSI
++ * takes its "mod" clock from the TCON TOP, so the DSI probe deferred until the
++ * provider appeared, and the provider only appeared after the DSI was bound:
++ * a cycle, resolved only by an infinite EPROBE_DEFER.  Register the provider at
++ * probe time instead - the gates only need their DT parent, which is resolved
++ * by the clock framework and does not involve any component.
++ */
++static int sun8i_tcon_top_init(struct device *dev)
+ {
+ 	struct platform_device *pdev = to_platform_device(dev);
+ 	struct clk_hw_onecell_data *clk_data;
+@@ -281,6 +289,12 @@
+ 	return ret;
+ }
+ 
++static int sun8i_tcon_top_bind(struct device *dev, struct device *master,
++			       void *data)
++{
++	return 0;
++}
++
+ static void sun8i_tcon_top_unbind(struct device *dev, struct device *master,
+ 				  void *data)
+ {
+@@ -304,12 +318,25 @@
+ 
+ static int sun8i_tcon_top_probe(struct platform_device *pdev)
+ {
+-	return component_add(&pdev->dev, &sun8i_tcon_top_ops);
++	int ret;
++
++	ret = sun8i_tcon_top_init(&pdev->dev);
++	if (ret)
++		return ret;
++
++	ret = component_add(&pdev->dev, &sun8i_tcon_top_ops);
++	if (ret) {
++		sun8i_tcon_top_unbind(&pdev->dev, NULL, NULL);
++		return ret;
++	}
++
++	return 0;
+ }
+ 
+ static void sun8i_tcon_top_remove(struct platform_device *pdev)
+ {
+ 	component_del(&pdev->dev, &sun8i_tcon_top_ops);
++	sun8i_tcon_top_unbind(&pdev->dev, NULL, NULL);
+ }
+ 
+ static const struct sun8i_tcon_top_quirks sun8i_r40_tcon_top_quirks = {

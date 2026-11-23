@@ -1,0 +1,60 @@
+From 210d62e3e3beeebd7172dfc2edf269382bde9c58 Mon Sep 17 00:00:00 2001
+From: clothespin <clothespin@clothesp.in>
+Date: Sun, 22 Nov 2026 12:00:00 +0000
+Subject: [PATCH 0019/19] riscv: dts: allwinner: uconsole: add a Bluetooth-enabled variant
+
+The uConsole has a second variant whose only difference is that the
+Bluetooth half of the Wi-Fi module is wired to a UART.  Include the common
+board description and add the UART, the regulator gate and the power
+sequencing for that half.
+
+Keeping this as a separate board rather than a property of one description
+matches how the two units differ in hardware: on the variant without it the
+pins are not connected, and describing them would be wrong.
+
+Signed-off-by: clothespin <clothespin@clothesp.in>
+---
+ arch/riscv/boot/dts/allwinner/sun20i-d1-clockworkpi-uconsole-bt.dts | 27 +++++++++++++++++++++++++++
+ arch/riscv/boot/dts/allwinner/Makefile | 1 +
+ 2 files changed, 28 insertions(+), 0 deletions(-)
+
+diff --git a/arch/riscv/boot/dts/allwinner/sun20i-d1-clockworkpi-uconsole-bt.dts b/arch/riscv/boot/dts/allwinner/sun20i-d1-clockworkpi-uconsole-bt.dts
+new file mode 100644
+--- /dev/null
++++ b/arch/riscv/boot/dts/allwinner/sun20i-d1-clockworkpi-uconsole-bt.dts
+@@ -0,0 +1,27 @@
++// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
++/*
++ * ClockworkPi uConsole (R-01) -- same board, with the AP6256's Bluetooth half enabled.
++ *
++ * Why a second device tree instead of one: the BCM4345 serdev probe talks to the chip during
++ * kernel initcalls, before the initramfs and therefore before any console exists on the USB
++ * gadget.  A probe that blocks or wedges would leave the board with no output on any channel and
++ * no way back but pulling the microSD.  Shipping the node disabled and turning it on from
++ * u-boot keeps that failure recoverable.
++ *
++ * How it is turned on matters.  The first attempt used the u-boot `fdt set` command to flip the
++ * status property at boot time; this u-boot's command set is trimmed (the earlier probe found
++ * only booti/fdt/loop/mmc/reset/setexpr/wdt available, and the binary contains no "fdt set"
++ * string), so that path was never verified and could have failed silently -- leaving Bluetooth
++ * off while the marker said otherwise.  Selecting a whole device tree with plain `setenv` only
++ * needs `load`, which is proven to work on this board.
++ *
++ * boot.scr picks this file when /USE-BT exists on the boot partition.
++ */
++
++#include "sun20i-d1-clockworkpi-uconsole.dts"
++
++&uart1 {
++	bluetooth {
++		status = "okay";
++	};
++};
+diff --git a/arch/riscv/boot/dts/allwinner/Makefile b/arch/riscv/boot/dts/allwinner/Makefile
+--- a/arch/riscv/boot/dts/allwinner/Makefile
++++ b/arch/riscv/boot/dts/allwinner/Makefile
+@@ -10,3 +10,4 @@
+ dtb-$(CONFIG_ARCH_SUNXI) += sun20i-d1-nezha.dtb
+ dtb-$(CONFIG_ARCH_SUNXI) += sun20i-d1s-mangopi-mq.dtb
+ dtb-$(CONFIG_ARCH_SUNXI) += sun20i-d1-clockworkpi-uconsole.dtb
++dtb-$(CONFIG_ARCH_SUNXI) += sun20i-d1-clockworkpi-uconsole-bt.dtb

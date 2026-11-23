@@ -1,0 +1,25 @@
+pristine_sha256 8f293f83d54f0b7b9be56863ebc5e4ea79d73e530b4ae55c572be97ef39f0990
+pristine_version 7.3.5
+tree_snapshot_id 7c20d420bb218f4f
+audit_changed 27
+audit_deleted 0
+series_paths 27
+patch 0001 arch/riscv/kernel/traps.c=all(3)
+patch 0002 drivers/mfd/axp20x.c=all(3)
+patch 0003 drivers/power/supply/axp20x_ac_power.c=all(1)
+patch 0004 drivers/mmc/host/sunxi-mmc.c=all(1)
+patch 0005 drivers/phy/allwinner/phy-sun4i-usb.c=all(1)
+patch 0006 drivers/clk/sunxi-ng/ccu-sun20i-d1.c=all(3)
+patch 0007 Documentation/devicetree/bindings/sound/allwinner,sun4i-a10-codec.yaml=all(4)
+patch 0008 Documentation/devicetree/bindings/sound/allwinner,sun20i-d1-codec-analog.yaml=all(1)
+patch 0009 sound/soc/sunxi/sun4i-codec.c=all(17) sound/soc/sunxi/sun20i-d1-codec-analog.c=all(1) sound/soc/sunxi/Kconfig=all(1) sound/soc/sunxi/Makefile=all(1)
+patch 0010 arch/riscv/boot/dts/allwinner/sunxi-d1s-t113.dtsi=all(1)
+patch 0011 drivers/gpu/drm/panel/panel-jadard-jd9365da-h3.c=all(3)
+patch 0012 drivers/video/backlight/ocp8178_bl.c=all(1) drivers/video/backlight/Kconfig=all(1) drivers/video/backlight/Makefile=all(1)
+patch 0013 drivers/gpu/drm/sun4i/sun8i_tcon_top.c=all(3)
+patch 0014 drivers/gpu/drm/sun4i/sun6i_mipi_dsi.c=c6d8ff88+a222a1c3+096422a2+24fd813d+873465d4+3fa87afc+03a415de+2a8d409a+15652eaf+2d01bb69+24bef16c drivers/gpu/drm/sun4i/sun6i_mipi_dsi.h=all(3) drivers/gpu/drm/sun4i/sun4i_crtc.c=all(4) drivers/gpu/drm/sun4i/sun4i_crtc.h=all(2)
+patch 0015 drivers/gpu/drm/sun4i/sun4i_tcon.c=ea28f280+60950cb4+1091616a+9f300e24+78bc9b0f+430b981a+d1381ff4+3c2eaa0f drivers/gpu/drm/sun4i/sun4i_tcon.h=all(1)
+patch 0016 drivers/gpu/drm/sun4i/sun6i_mipi_dsi.c=56c804ef+0280fb76+bf7bc9ea+57e91312
+patch 0017 drivers/gpu/drm/sun4i/sun4i_tcon.c=3659b12c+04f273c6
+patch 0018 arch/riscv/boot/dts/allwinner/sun20i-d1-clockworkpi-uconsole.dts=all(1) arch/riscv/boot/dts/allwinner/Makefile=d527beec#1
+patch 0019 arch/riscv/boot/dts/allwinner/sun20i-d1-clockworkpi-uconsole-bt.dts=all(1) arch/riscv/boot/dts/allwinner/Makefile=d527beec#2

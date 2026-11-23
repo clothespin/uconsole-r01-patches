@@ -1,0 +1,8 @@
+The panel is mounted rotated in this handheld, and the rotation is a property
+of the panel's device-tree node rather than of the host.  Read it with
+drm_of_get_panel_orientation() and hand it to the connector, so userspace
+gets the orientation through the standard property instead of a quirk.
+
+The error path of the DSI probe gains an err_cleanup_encoder label so the
+encoder and connector are torn down when the orientation lookup fails after
+they were created.

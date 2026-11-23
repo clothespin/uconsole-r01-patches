@@ -1,0 +1,8 @@
+Add a driver for the 8 inch 800x1280 MIPI-DSI panel used in this handheld
+(Jadard JD9365DA-H3 controller): a panel-mipi-dsi driver with the
+initialisation sequence, the two supported modes and the backlight hookup
+the board description provides.
+
+The panel needs its supplies in a fixed order and a reset pulse before the
+DSI host starts streaming; doing that in .prepare() keeps it inside the
+atomic commit path where the host expects it.

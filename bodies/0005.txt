@@ -1,0 +1,7 @@
+A usb0_vbus_power-supply reference that resolves to a supply no driver
+provides returns -ENODEV or -EINVAL rather than -EPROBE_DEFER, and the PHY
+probe then fails outright: no USB at all, which on a board whose last
+console is the USB gadget means a silent death.
+
+Warn, drop the supply and continue.  A provider that exists but has not
+probed yet still returns NULL and still defers.

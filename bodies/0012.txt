@@ -1,0 +1,7 @@
+The backlight in this handheld is an OCP8178 controller driven over a single
+wire: brightness is a pulse train on one GPIO, not a PWM or a register
+write.  Add a backlight driver for it so the panel's backlight phandle can
+point at something.
+
+The driver takes the enable GPIO and the control GPIO, encodes brightness as
+a pulse count and restores the last value across suspend.

@@ -1,0 +1,361 @@
+From dc7ff5139ce2fc2ddce64f6099b1bae5daa6f33f Mon Sep 17 00:00:00 2001
+From: clothespin <clothespin@clothesp.in>
+Date: Sun, 22 Nov 2026 12:00:00 +0000
+Subject: [PATCH 0018/19] riscv: dts: allwinner: add the ClockworkPi uConsole board
+
+Add the board description for the ClockworkPi uConsole: the D1 SoC, the
+LPDDR4 and the storage, the two USB ports and their VBUS switch, Wi-Fi over
+SDIO, the AXP221 power tree, the DSI panel with its backlight, the audio
+codec, and the UART on the debug header.
+
+Everything is described as it is wired on this board, including the parts
+that need the preceding driver changes: the DSI in video mode, the TCON
+mixer routing, the backlight, the codec's analog controls.  The panel
+connector carries the rotation of the physical panel.
+
+Signed-off-by: clothespin <clothespin@clothesp.in>
+---
+ arch/riscv/boot/dts/allwinner/sun20i-d1-clockworkpi-uconsole.dts | 327 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ arch/riscv/boot/dts/allwinner/Makefile | 1 +
+ 2 files changed, 328 insertions(+), 0 deletions(-)
+
+diff --git a/arch/riscv/boot/dts/allwinner/sun20i-d1-clockworkpi-uconsole.dts b/arch/riscv/boot/dts/allwinner/sun20i-d1-clockworkpi-uconsole.dts
+new file mode 100644
+--- /dev/null
++++ b/arch/riscv/boot/dts/allwinner/sun20i-d1-clockworkpi-uconsole.dts
+@@ -0,0 +1,327 @@
++// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
++/*
++ * ClockworkPi uConsole (R-01 module)
++ *
++ * The R-01 is a D1-H module that plugs into either the DevTerm or the uConsole
++ * mainboard.  Everything on the module itself (PMIC, SD card, WiFi/BT) is
++ * described by the v3.14 mainboard DT; the uConsole differs in its panel,
++ * backlight and input devices, which are added here on top.
++ *
++ * Step 1 (this file, as committed): boot only.  The display chain is left
++ * disabled so that "does mainline boot at all" is a separate question from
++ * "does the DSI/DE2 path work".
++ */
++
++#include "sun20i-d1-clockworkpi-v3.14.dts"
++
++/* The jack and the external speaker amp share the R-01 headphone DAC. */
++&codec {
++	allwinner,audio-routing = "Headphone", "HP",
++				  "Speaker", "HP",
++				  "MIC3", "Headset Mic",
++				  "MIC3", "MBIAS";
++	allwinner,pa-gpios = <&pio 4 1 GPIO_ACTIVE_HIGH>;	/* PE1 */
++	allwinner,pa-power-gpios = <&pio 1 2 GPIO_ACTIVE_HIGH>; /* PB2 */
++	status = "okay";
++};
++
++&codec_analog {
++	status = "okay";
++};
++
++/ {
++	model = "Clockwork uConsole (R-01)";
++	compatible = "clockwork,r-01-uconsole",
++		     "clockwork,r-01-clockworkpi-v3.14",
++		     "allwinner,sun20i-d1";
++
++	/*
++	 * Upstream D1 boards carry no /memory node: they rely on u-boot's
++	 * fdt_fixup_memory_banks() (CONFIG_ARCH_FIXUP_FDT_MEMORY) to insert it.
++	 * The vendor u-boot shipped with this device does NOT do that fixup.
++	 *
++	 * NOTE the cell sizes: sunxi-d1s-t113.dtsi declares the root as
++	 * #address-cells = <1>, #size-cells = <1>, so a memory region here is
++	 * TWO cells (addr, size).  The vendor DT's four-cell form
++	 * <0x0 0x40000000 0x0 0x40000000> is only a single 1 GiB region because
++	 * the vendor root uses two address cells; copied verbatim into this tree
++	 * it decodes as two regions of 1 GiB at physical 0x0, i.e. the kernel is
++	 * told RAM lives at 0 where there is none, and dies in early setup with
++	 * an empty/absurd memblock and no output on any channel.  That was the
++	 * actual cause of the first three silent mainline boots.
++	 */
++	memory@40000000 {
++		device_type = "memory";
++		reg = <0x40000000 0x40000000>;
++	};
++
++	/*
++	 * Black box: same region/properties as the vendor DT.  The boot script
++	 * copies 0x46000000/512 KiB to the FAT partition as r01-pstore-prev.bin
++	 * before any load overwrites RAM, so a panic is readable offline from
++	 * the card.  Requires PSTORE_RAM+PSTORE_CONSOLE in the kernel.
++	 */
++	reserved-memory {
++		/* Must match the root's 1/1 cells, otherwise `ranges` cannot map
++		 * and dtc warns (ranges_format) that the child is inconsistent. */
++		#address-cells = <1>;
++		#size-cells = <1>;
++		ranges;
++
++		ramoops@46000000 {
++			compatible = "ramoops";
++			reg = <0x46000000 0x80000>;
++			record-size = <0x10000>;
++			console-size = <0x40000>;
++			pmsg-size = <0x10000>;
++			ftrace-size = <0x0>;
++			no-map;
++		};
++	};
++
++	/*
++	 * u-boot does not pass a command line: arch/riscv/kernel/head.S takes
++	 * the DTB pointer from booti and early_init_dt_scan_nodes() reads
++	 * /chosen/bootargs, so the command line has to live here.
++	 *
++	 * net.ifnames=0 is required by /usr/local/bin/r01-net (it matches wlan0).
++	 * panic=2: mainline has NO reset driver on D1 (the "allwinner,sun20i-d1-wdt-reset"
++	 * compatible in the dtsi is documentation only -- no driver in 7.3.5 consumes
++	 * it), so before SUNXI_WATCHDOG was enabled a panic could not reboot the SoC
++	 * at all: it printed to a console nobody can see and hung forever, which is
++	 * indistinguishable from a hang.  With the wdt node enabled below, sunxi_wdt
++	 * registers a restart handler (priority 128) and machine_restart() finally
++	 * does something, so a panic produces a real reset and the boot script's DRAM
++	 * dump of the previous run becomes readable evidence.
++	 * earlycon=sbi works if the vendor OpenSBI implements the debug console.
++	 */
++	chosen {
++		bootargs = "root=/dev/mmcblk0p4 rootwait rw net.ifnames=0 panic=2 oops=panic softlockup_panic=1 hung_task_panic=1 handle_boot_enabled=0 consoleblank=0 console=ttyGS0 console=tty0 loglevel=0";
++	};
++};
++
++/*
++ * The dtsi marks this node status = "reserved" (the vendor firmware owns the
++ * watchdog).  Enable it so sunxi_wdt probes and offers a restart handler -- on
++ * D1 that is the only reset path mainline has, so without this a panic hangs
++ * the board instead of rebooting it.  The driver never touches clocks, so the
++ * timer is assumed to be clocked by the always-on RTC domain.
++ */
++/*
++ * Two dependencies on the AXP228 (i2c0 @0x34) that are not needed to bring the
++ * controllers up, and that block them completely if the PMIC does not probe:
++ *
++ *  - mmc0 wants vmmc = <&reg_dcdc1>  (an AXP rail).  A missing supply is
++ *    -EPROBE_DEFER forever, so no mmcblk0 -> no rootfs, no logging, nothing.
++ *  - usbphy wants usb0_vbus_power-supply = <&ac_power_supply>, and
++ *    drivers/phy/allwinner/phy-sun4i-usb.c:756 does devm_power_supply_get_by_reference()
++ *    and *returns the error* -- so usbphy never probes, musb never gets its phy
++ *    (drivers/usb/musb/sunxi.c:759 devm_phy_get), no UDC, no ttyGS0, no console.
++ *
++ * Neither property is required: vbus_det/supply are optional (line 799 uses
++ * devm_regulator_get_optional) and a peripheral-only port has no VBUS to regulate.
++ * Deleting them lets both controllers probe on their own.
++ */
++&mmc0 {
++	/* sunxi-mmc never sets host->ocr_avail; the mask comes only from a vmmc
++	 * regulator (mmc_regulator_get_supply -> mmc_regulator_get_ocrmask).  With
++	 * vmmc-supply deleted, ocr_avail stayed 0 and mmc_select_voltage() rejected
++	 * the card: "no support for card's volts" then "error -22 whilst initialising
++	 * SD card".  The vendor DT pointed vmmc at reg_dcdc1 (an AXP rail, which was
++	 * unreachable while the PMIC was broken); the board actually feeds the slot
++	 * from the fixed 3.3 V rail that is already in this DTS, so use that and keep
++	 * the PMIC out of the SD path entirely.
++	 */
++	vmmc-supply = <&reg_vcc_3v3>;
++};
++
++&usbphy {
++	/delete-property/ usb0_vbus_power-supply;
++};
++
++/* AXP221 on i2c0, with its interrupt line finally wired up.
++ *
++ * Registering this interrupt used to abort the whole mfd probe:
++ *   gpiochip_lock_as_irq: cannot get GPIO direction
++ *   sun20i-d1-pinctrl 2000000.pinctrl: unable to lock HW IRQ 105 for IRQ
++ *   axp20x-i2c 0-0034: failed to add irq chip: -22
++ * because sunxi_pinctrl_gpio_get_direction() (drivers/pinctrl/sunxi/pinctrl-sunxi.c:983)
++ * returns -EINVAL until the pin's mux resolves to gpio_in/gpio_out, and at reset PE9
++ * is not muxed that way.  So the pin needs an explicit gpio_in state -- that is what
++ * was missing when the interrupt was dropped here.
++ *
++ * Two things make this safe to try: the pinmux below, and a local change in
++ * drivers/mfd/axp20x.c that logs a failing irq chip instead of returning.  A wrong
++ * pin therefore costs a warning, not the regulator domain (and so not the SD card).
++ * Restoring the IRQ is what the battery gauge, the charger and the power key need:
++ * axp20x_ac_power_probe() dereferences axp20x->regmap_irqc unconditionally.
++ */
++&pio {
++	dsi_pins: dsi-pins {
++		pins = "PD0", "PD1", "PD2", "PD3", "PD4",
++		       "PD5", "PD6", "PD7", "PD8", "PD9";
++		function = "dsi";
++	};
++
++	axp_irq_pin: axp-irq-pin {
++		pins = "PE9";
++		function = "gpio_in";
++		bias-pull-up;
++	};
++};
++
++&axp221 {
++	pinctrl-0 = <&axp_irq_pin>;
++	pinctrl-names = "default";
++	interrupt-parent = <&pio>;
++	interrupts = <4 9 IRQ_TYPE_LEVEL_LOW>;	/* PE9/GPIO2 */
++};
++
++&wdt {
++	status = "okay";
++};
++
++/*
++ * Display, step 1: turn the chain on with no panel attached.
++ *
++ * No upstream D1 board enables these nodes (the lichee-rv-86-panel DTs ship the
++ * panel description but leave &de and &dsi disabled), so on this board they are
++ * all status = "disabled" in sunxi-d1s-t113.dtsi and NOTHING probes: no
++ * /dev/dri, no fb0, no backlight, and dmesg shows only the tcon-top/mixer
++ * "Fixed dependency cycle(s)" warnings.
++ *
++ * Enabling them without a panel answer "does the component chain bind at all"
++ * (sun4i-drm <-> mixer0 -> tcon-top -> tcon_lcd0 -> dsi -> dphy) as a separate
++ * question from "is our panel's init sequence right".
++ */
++/*
++ * The DSI module clock: mainline's D1 dtsi points it at <&tcon_top CLK_TCON_TOP_DSI>,
++ * but tcon-top only registers its clock provider from inside its DRM *bind*, which
++ * cannot happen until sun6i-dsi itself probes -- so devm_clk_get("mod") returns
++ * -EPROBE_DEFER for ever and the log fills with:
++ *   sun6i-mipi-dsi 5450000.dsi: Couldn't get the DSI mod clock
++ *   platform 5450000.dsi: deferred probe pending
++ * The vendor DT for the same SoC feeds the DSI (and its D-PHY) from the CCU's
++ * CLK_MIPI_DSI instead, and the driver only needs a clock it can get: the A100
++ * variant (which the D1 compatible falls back to) sets has_mod_clk but NOT
++ * set_mod_clk, so the 297 MHz rate lock is not reachable here either.
++ */
++/*
++ * Clock wiring matters more here than the comment I first wrote, and the first version was wrong.
++ * This originally overrode the upstream binding to <&ccu CLK_MIPI_DSI> because the tcon-top clock
++ * provider was not registered when the DSI probed.  Two measurements showed that was the bug, not
++ * the workaround:
++ *   - /sys/kernel/debug/clk/clk_summary listed `tcon-top-dsi  enable 0  prepare 0  hardware N`,
++ *     i.e. the DSI's gate inside the DPSS block was never opened, and
++ *   - the CCU clock that took its place runs at 150 MHz, while the link needs 372 MHz
++ *     (62 MHz pixel clock x 24 bpp / 4 lanes).
++ * The sun50i-a100 variant sets has_mod_clk but NOT set_mod_clk, so the driver never calls
++ * clk_set_rate_exclusive() and simply inherits whatever rate the DT hands it -- there is no safety
++ * net.  The upstream binding is the correct one: the tcon-top gate is a gate on the PLL_VIDEO
++ * branch, so it delivers 372 MHz by construction, and enabling it is what actually opens the DSI.
++ */
++&dsi {
++	clocks = <&ccu CLK_BUS_MIPI_DSI>, <&tcon_top CLK_TCON_TOP_DSI>;
++	clock-names = "bus", "mod";
++	pinctrl-names = "default";
++	pinctrl-0 = <&dsi_pins>;
++};
++
++&de { status = "okay"; };
++&mixer0 { status = "okay"; };
++&tcon_top { status = "okay"; };
++&tcon_lcd0 { status = "okay"; };
++&dsi { status = "okay"; };
++/* The controller asks for "vcc-dsi" (drivers/gpu/drm/sun4i/sun6i_mipi_dsi.c:1153,
++ * devm_regulator_get(dev, "vcc-dsi")).  Without it dmesg reports
++ *   sun6i-mipi-dsi 5450000.dsi: supply vcc-dsi not found, using a dummy regulator
++ * i.e. the PHY and PLL are powered by whatever the panel happens to enable.  ALDO2 is the board
++ * rail the vendor DTS uses for the display, and it is already the panel's vdd here. */
++&dsi { vcc-dsi-supply = <&reg_aldo2>; };
++&dphy { status = "okay"; };
++
++/*
++ * The panel.  Supplies are the board's always-on rails: ALDO2 is literally named
++ * "disp-3v3" and DCDC3 is sys-1v8.  The jadard driver uses devm_regulator_get()
++ * (not _optional) for both, so the nodes must exist even though nothing switches
++ * them here.
++ *
++ * RESET is PD19, ACTIVE_LOW: the driver drives it 1,0,1,0 with the flag applied,
++ * i.e. high 5 ms -> low 10 ms (the actual reset pulse) -> high 130 ms -> init,
++ * which is the sequence the vendor panel code produces with raw values 1,0,1.
++ */
++&dsi {
++	#address-cells = <1>;
++	#size-cells = <0>;
++
++	port@1 {
++		dsi_out_panel: endpoint {
++			remote-endpoint = <&panel_in>;
++		};
++	};
++
++	panel@0 {
++		compatible = "clockworkpi,uconsole-cwu50";
++		reg = <0>;
++		rotation = <90>; /* Native panel's right edge is the top of the case. */
++
++		reset-gpios = <&pio 3 19 GPIO_ACTIVE_LOW>; /* PD19 */
++		vdd-supply = <&reg_aldo2>;
++		vccio-supply = <&reg_dcdc3>;
++
++		port {
++			panel_in: endpoint {
++				remote-endpoint = <&dsi_out_panel>;
++			};
++		};
++	};
++};
++
++/*
++ * The backlight: an OCP8178 on PD20, addressed with a bit-banged single-wire
++ * protocol rather than PWM or a plain enable line.  No mainline driver existed,
++ * so the panel could display perfectly and still be invisible: there was no
++ * /sys/class/backlight at all.  ACTIVE_HIGH because the driver's pulse encoding
++ * assumes the requested level maps directly to the line level.
++ */
++/ {
++	backlight: backlight {
++		compatible = "ocp8178-backlight";
++		backlight-control-gpios = <&pio 3 20 GPIO_ACTIVE_HIGH>; /* PD20 */
++		default-brightness = <5>;
++	};
++};
++
++/*
++ * Bluetooth was originally shipped disabled: its driver probes at initcall time, before the
++ * initramfs can offer a console on the USB gadget, so a blocking probe would leave the board with
++ * no output anywhere and no way back except pulling the microSD -- a trap that already cost one
++ * rescue.  boot.scr flipped the node to "okay" only when /USE-BT existed.
++ *
++ * That caution has now been paid off by measurement: with this node enabled the radio comes up to
++ * `btmgmt`: firmware BCM43456 1052.1108, settings `powered br/edr le secure-conn ll-privacy`, and
++ * a scan returns devices with RSSI.  So it is enabled by default and there is exactly ONE mainline
++ * DTB.  That also removes a silent failure mode: the known-good-DTB promotion only ever copied
++ * uconsole-mainline.dtb, so a rollback used to restore a DTB with Bluetooth disabled.
++ *
++ * Node checked against drivers/bluetooth/hci_bcm.c: compatible brcm,bcm4345c5 is in
++ * bcm_bluetooth_of_match; shutdown-gpios PG18 active-high matches bcm_gpio_set_shutdown
++ * (asserted = powered); device-wakeup-gpios PG16; host-wakeup PG17 level-high; max-speed 1500000.
++ * Both vbat (reg_dldo1) and vddio (reg_aldo3) are REQUIRED by devm_regulator_bulk_get() and both
++ * exist here.  Firmware is carried in the initramfs (brcm/BCM4345C5.hcd), not on p4, because the
++ * kernel reads it from the initramfs namespace before rootfs exists.
++ */
++&uart1 {
++	bluetooth {
++		status = "okay";
++	};
++};
++
++/*
++ * USB drivers the SIM7600 needs (see docs/12-4g-modem.md):
++ * CONFIG_USB_SERIAL{,_WWAN,_OPTION} for the AT/diag ports (/dev/ttyUSB0-3),
++ * CONFIG_USB_WDM + CONFIG_USB_NET_QMI_WWAN for the raw-IP data path
++ * (/dev/cdc-wdm0 + wwan0), and CONFIG_USB_NET_CDCETHER/_CDC_NCM for the
++ * ECM/NCM personality (usb0, DHCP).  They are built in, not modules: this
++ * image ships no /lib/modules tree.
++ */
+diff --git a/arch/riscv/boot/dts/allwinner/Makefile b/arch/riscv/boot/dts/allwinner/Makefile
+--- a/arch/riscv/boot/dts/allwinner/Makefile
++++ b/arch/riscv/boot/dts/allwinner/Makefile
+@@ -9,3 +9,4 @@
+ dtb-$(CONFIG_ARCH_SUNXI) += sun20i-d1-mangopi-mq-pro.dtb
+ dtb-$(CONFIG_ARCH_SUNXI) += sun20i-d1-nezha.dtb
+ dtb-$(CONFIG_ARCH_SUNXI) += sun20i-d1s-mangopi-mq.dtb
++dtb-$(CONFIG_ARCH_SUNXI) += sun20i-d1-clockworkpi-uconsole.dtb

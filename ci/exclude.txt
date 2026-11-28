@@ -1,4 +1,4 @@
-# Paths that are not part of the series, as measured (lab/status/kernel-delta.md).
+# Paths that are not part of the series, as measured on the tree the series is cut from.
 # Applied to the tree-vs-pristine audit only -- never to a patch-generating diff,
 # because a series hunk is cut from an allowlisted path, not from this list.
 #
@@ -50,7 +50,7 @@ ucs_*_table.h
 *.rej
 *~
 # ---------------------------------------------------------------------------
-# Gaps the audit exposed on 2026-11-22.  The design's pattern list is written
+# Gaps the audit exposed on 2026-11-22.  The original pattern list was written
 # from an older snapshot; the live tree also carries the kbuild outputs below,
 # and without patterns for them the filtered count is 84 instead of the 27 the
 # manifest owns.  Every line names an artifact class, not a source file, so the

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Generate and check the uconsole-r01 kernel patch series.
 
-The design of record is docs/design-patches.md in the lab tree.  This file is the
-implementation of its section 5 (regen.sh contract) and section 6 (verification):
+This file is the implementation behind regen.sh: generation, --check, --audit and
+--verify.  What it reads and writes:
 
   series/manifest.tsv   hand-authored: numbering, subjects, path/hunk ownership,
                         provenance, sign-off, mail date and From hash
   bodies/NNNN.txt       hand-authored: the patch body (what breaks without it)
   clean/tree-fixes.patch  the debris scrub applied to the --tree snapshot before
-                        any hunk is cut (the design's section 3.2)
+                        any hunk is cut
   series/               generated: NNNN-<slug>.patch, series, .regen-state
 
 Every path reaches a patch only through the manifest, so a build output cannot
@@ -1065,7 +1065,7 @@ def main(argv):
     ap.add_argument("--out", default=os.path.join(REPO, "series"))
     ap.add_argument("--check", action="store_true", help="verify series/ is unedited")
     ap.add_argument("--audit", action="store_true", help="report only, write nothing")
-    ap.add_argument("--verify", action="store_true", help="full section 6 run")
+    ap.add_argument("--verify", action="store_true", help="apply, git am, reproduction and build, in a scratch clone")
     ap.add_argument("--cross-compile", default=os.environ.get("R01_CROSS_COMPILE"))
     ap.add_argument("--jobs", default=os.environ.get("R01_JOBS", "16"))
     args = ap.parse_args(argv)

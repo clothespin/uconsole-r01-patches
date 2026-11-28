@@ -6,11 +6,12 @@ ClockworkPi R-01 module (Allwinner D1, single-core T-Head C906, RISC-V).
 `series/` is *generated*, not authored. The design of record is `series/manifest.tsv` (which
 patch owns which path and which hunks of it) plus `bodies/NNNN.txt` (each patch's prose). `regen.sh`
 cuts the patches from two trees and refuses to write anything if the result would not reproduce
-the measured delta exactly. **CI is disabled in this repo** (there is no remote yet, R1 creates it
-locally); what runs is `regen.sh --check` and `regen.sh --verify`, which prove only these two
-things: the series applies to a pristine 7.3.5 release and the patched tree builds `Image dtbs`.
-Neither proves the kernel boots or that the panel lights up; that is the `kernel-arch` repo's CI
-and the hardware.
+the measured delta exactly. CI (`.github/workflows/ci.yml`) checks on every push that the series
+is well formed and that every patch applies, in order, to the pristine 7.3.5 release.
+`regen.sh --check` and `regen.sh --verify`, run where the two trees are, prove two more things: the
+series reproduces the tree it was cut from, and the patched tree builds `Image dtbs`. None of it
+proves the kernel boots or that the panel lights up; that is `uconsole-r01-kernel-arch`'s CI and
+the hardware.
 
 ## What it owns
 

@@ -4,36 +4,36 @@ Transcript of the last full acceptance run, 2026-11-22 on the build host. Every 
 output that was actually printed, not a summary of it: the blocks marked `log` are verbatim from
 `regen.sh --verify`, `regen.sh --audit` or `tools/test_selectors.py`.
 
-The claim this file supports is exactly R1's exit condition and no more: **the series applies to a
-pristine 7.3.5 release in order and the patched tree builds `Image dtbs`**. It is not evidence that
-the kernel boots, that the panel lights up or that the codec is audible — nothing here has been run
-on the device, and per `docs/design-repos.md` §6 no artefact in this repo may claim it.
+The claim this file supports is exactly this and no more: **the series applies to a pristine 7.3.5
+release in order and the patched tree builds `Image dtbs`**. It is not evidence that the kernel
+boots, that the panel lights up or that the codec is audible — nothing here has been run on the
+device, and no artefact in this repository claims it.
 
 ## Inputs
 
 | input | value |
 |---|---|
-| release tarball | `$HOME/projects/uconsole-r01-arch/build/linux-7.3.5.tar.xz` |
+| release tarball | `<build>/linux-7.3.5.tar.xz`, where `<build>` is the build directory of the tree the series is cut from |
 | tarball sha256 | `8f293f83d54f0b7b9be56863ebc5e4ea79d73e530b4ae55c572be97ef39f0990` |
 | digest recorded in `compat/upstream-versions.txt` | the same line, so the `--pristine` assertion passes on the digest and not on faith |
 | release | `VERSION=7 PATCHLEVEL=3 SUBLEVEL=5`, asserted in both trees' `Makefile` before anything else runs |
-| toolchain | `build/tc-prebuilt/bin/riscv64-unknown-linux-gnu-` (gcc 14/15, `-j24`) |
+| toolchain | `<build>/tc-prebuilt/bin/riscv64-unknown-linux-gnu-` (gcc 14/15, `-j24`) |
 | series | 19 patches in `series/series` order + `clean/tree-fixes.patch` + `ci/boot-config.fragment` |
 
 The exact command line, as run (one line; wrapped here only to fit):
 
 ```
 TMPDIR=<scratch> R01_JOBS=24 ./regen.sh --verify \
-  --pristine $HOME/projects/uconsole-r01-arch/build/linux-7.3.5.tar.xz \
-  --tree     $HOME/projects/uconsole-r01-arch/build/linux-7.3.5 \
-  --cross-compile $HOME/projects/uconsole-r01-arch/build/tc-prebuilt/bin/riscv64-unknown-linux-gnu-
+  --pristine <build>/linux-7.3.5.tar.xz \
+  --tree     <build>/linux-7.3.5 \
+  --cross-compile <build>/tc-prebuilt/bin/riscv64-unknown-linux-gnu-
 ```
 
 The other two commands behind the audit section:
 
 ```
-./regen.sh --audit --pristine <extracted 7.3.5> --tree $HOME/projects/uconsole-r01-arch/build/linux-7.3.5
-./regen.sh --check --pristine <extracted 7.3.5> --tree $HOME/projects/uconsole-r01-arch/build/linux-7.3.5
+./regen.sh --audit --pristine <extracted 7.3.5> --tree <build>/linux-7.3.5
+./regen.sh --check --pristine <extracted 7.3.5> --tree <build>/linux-7.3.5
 ```
 
 `<scratch>` is a directory under the build host's home filesystem, not `/tmp`: the run extracts the
@@ -84,15 +84,15 @@ manifest paths found in the changed set: 27
 | classes the first audit run exposed | 40 | 66 | `scripts/` host tools (18), `usr/initramfs*` (3), `purgatory.*` (2), `signing_key.x509`, `x509_certificate_list`, `devicetable-offsets.*` (2), `config_data*` (2), `*.dtb.S`, `.checked-atomic-*` (3) |
 | **total** | **82** | **8546** | `0` uncovered |
 
-The last row is why the audit is worth having. The design's original pattern list left 84 paths in
+The last row is why the audit is worth having. The original pattern list left 84 paths in
 the filtered set because a live tree also carries `.checked-atomic-*`, `purgatory.*`,
 `signing_key.x509`, the `scripts/` host binaries and the initramfs outputs; each added pattern names
 an *artifact class*, never a source file, so the filtered count is still exactly the manifest.
 
 **Count caveat.** The identity of the 27 and the filtered count (27) are stable across runs; the
 total (8573) and the per-class numbers are not, because they count build outputs of a tree that is
-rebuilt by other work. `lab/status/kernel-delta.md` records two diffs 20 minutes apart with
-byte-identical blocks for all 27 hand-modified files and a different overall byte count. So: compare
+rebuilt by other work: two diffs taken 20 minutes apart gave byte-identical blocks for all 27
+hand-modified files and a different overall byte count. So: compare
 the 27 and `uncovered: 0` between runs, not the 8573. `--check` compares `series/` byte-for-byte and
 is the assertion that does not depend on the tree's build state at all.
 

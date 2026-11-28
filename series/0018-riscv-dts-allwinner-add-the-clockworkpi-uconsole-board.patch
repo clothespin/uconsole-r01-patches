@@ -344,7 +344,7 @@ new file mode 100644
 +};
 +
 +/*
-+ * USB drivers the SIM7600 needs (see docs/12-4g-modem.md):
++ * USB drivers the SIM7600 needs:
 + * CONFIG_USB_SERIAL{,_WWAN,_OPTION} for the AT/diag ports (/dev/ttyUSB0-3),
 + * CONFIG_USB_WDM + CONFIG_USB_NET_QMI_WWAN for the raw-IP data path
 + * (/dev/cdc-wdm0 + wwan0), and CONFIG_USB_NET_CDCETHER/_CDC_NCM for the

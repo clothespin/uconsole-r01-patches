@@ -17,9 +17,9 @@ repo is therefore *inherited*, not chosen:
 
 ## Where the content comes from
 
-`docs/audit-licence.md` (verdict F.14, "ship-with-notice") established the provenance; this file
-records the mapping the series actually uses. `series/manifest.tsv` column `from` is the same
-data.
+This is the mapping the series uses from each patch to where its content came from: either new
+in this project, or one of the project's earlier patch files, which the series replaced and which
+are named here only as provenance. `series/manifest.tsv` column `from` is the same data.
 
 | patches | source |
 |---|---|
@@ -48,7 +48,7 @@ It belongs to patches 0006-0010 and to 0018's codec-related DTS hunks.
   being edits to GPL-2.0 files, which is all that can be said from the evidence. Patches 0014,
   0015, 0016 and part of 0018 derive from them. If an author is later established, it belongs in
   those four patch bodies, not here.
-* `build/linux-7.3.5.tar.xz` has no recorded download URL (`docs/audit-licence.md`, "Not covered").
+* `build/linux-7.3.5.tar.xz` has no recorded download URL.
   `compat/upstream-versions.txt` records the digest that was measured from the lab copy, which is
   enough to prove two people diff against the same bytes and not enough to prove the bytes came
   from kernel.org.

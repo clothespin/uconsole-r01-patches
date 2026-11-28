@@ -1,4 +1,4 @@
-# Config fragment for the build gate (docs/design-patches.md section 6, step 5).
+# Config fragment for the build gate of `regen.sh --verify`.
 #
 # Not the shipped config -- that is kernel-arch's.  This enables exactly the
 # drivers the series adds or changes, so that "git am series/*.patch" is followed

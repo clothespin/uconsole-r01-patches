@@ -3,5 +3,11 @@
 # this is the tarball the lab's build tree was created from, so a reviewer who
 # obtains the same release from kernel.org can compare the digest.
 #
+# Every later line was added by the nightly's rebase in uconsole-r01-rootfs-arch when it moved the
+# kernel package to that release: the tarball's .tar.sign verified with a key
+# uconsole-r01-kernel-arch's tools/kernel-org-signers names, the series applied unchanged, and the
+# package built, went into a card image that verified and booted in QEMU.  The CI here applies the
+# series to every release listed.  regen.sh still cuts the series against 7.3.5 only.
+#
 # version  sha256
 7.3.5      8f293f83d54f0b7b9be56863ebc5e4ea79d73e530b4ae55c572be97ef39f0990

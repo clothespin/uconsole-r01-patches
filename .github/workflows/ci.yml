@@ -4,10 +4,11 @@ name: ci
 #   lint  - the series is well formed: series/series names exactly the patch files there are, each
 #           patch is mail-shaped (From, Subject, Signed-off-by), no added line carries debug
 #           debris or a host path, and the selector tests pass;
-#   apply - in series/series order, every patch applies to the pristine Linux 7.3.5 release from
-#           kernel.org, whose sha256 is pinned in compat/upstream-versions.txt: first
-#           `git apply --check`, then for real, so a later patch is checked against the earlier
-#           ones as the kernel package applies them.
+#   apply - in series/series order, every patch applies to each pristine release from kernel.org
+#           that compat/upstream-versions.txt pins by sha256 (7.3.5, the release the series was cut
+#           against, and every later one the nightly's rebase in uconsole-r01-rootfs-arch moved the
+#           kernel package to): first `git apply --check`, then for real, so a later patch is
+#           checked against the earlier ones as the kernel package applies them.
 # It does not build a kernel; uconsole-r01-kernel-arch does.
 
 on:
@@ -71,36 +72,44 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Pristine 7.3.5, cached by its sha256
-        id: cache
+      - name: The pristine releases, cached by the list that pins them
         uses: actions/cache@v4
         with:
-          path: .cache/linux-7.3.5.tar.xz
-          key: linux-7.3.5-8f293f83d54f0b7b9be56863ebc5e4ea79d73e530b4ae55c572be97ef39f0990
+          path: .cache/kernel-src
+          key: kernel-src-${{ hashFiles('compat/upstream-versions.txt') }}
+          restore-keys: kernel-src-
 
-      - name: Fetch it when the cache has none, and check it either way
+      - name: Fetch what the cache has not, and check every one
         run: |
           set -eu
-          want=$(awk '$1 == "7.3.5" { print $2 }' compat/upstream-versions.txt)
-          [ -n "$want" ] || { echo "::error::compat/upstream-versions.txt pins no sha256 for 7.3.5"; exit 1; }
-          f=.cache/linux-7.3.5.tar.xz
-          if [ ! -f "$f" ]; then
-            mkdir -p .cache
-            curl -fsSL --retry 3 -o "$f" https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.5.tar.xz
-          fi
-          echo "$want  $f" | sha256sum -c -
+          awk '!/^[[:space:]]*#/ && NF >= 2 { print $1, $2 }' compat/upstream-versions.txt > "$RUNNER_TEMP/releases"
+          [ -s "$RUNNER_TEMP/releases" ] || { echo "::error::compat/upstream-versions.txt pins no release"; exit 1; }
+          mkdir -p .cache/kernel-src
+          while read -r v want; do
+            f=.cache/kernel-src/linux-$v.tar.xz
+            [ -f "$f" ] || curl -fsSL --retry 3 -o "$f" "https://cdn.kernel.org/pub/linux/kernel/v${v%%.*}.x/linux-$v.tar.xz"
+            echo "$want  $f" | sha256sum -c -
+          done < "$RUNNER_TEMP/releases"
+          # Only what the list pins is kept, so the cache does not grow with releases dropped from it.
+          for f in .cache/kernel-src/*; do
+            v=${f#.cache/kernel-src/linux-}; v=${v%.tar.xz}
+            awk -v v="$v" '$1 == v { found = 1 } END { exit !found }' "$RUNNER_TEMP/releases" || rm -f "$f"
+          done
 
-      - name: Apply the series in order
+      - name: Apply the series in order, to each
         run: |
           set -eu
-          tar -xf .cache/linux-7.3.5.tar.xz -C "$RUNNER_TEMP"
-          cd "$RUNNER_TEMP/linux-7.3.5"
-          n=0
-          while read -r p; do
-            case $p in ''|'#'*) continue ;; esac
-            git apply --check "$GITHUB_WORKSPACE/series/$p" || { echo "::error::$p does not apply after the $n before it"; exit 1; }
-            git apply "$GITHUB_WORKSPACE/series/$p"
-            n=$((n + 1))
-            echo "applied $p"
-          done < "$GITHUB_WORKSPACE/series/series"
-          echo "ok: $n patches applied to pristine 7.3.5, in series/series order"
+          while read -r v _; do
+            rm -rf "$RUNNER_TEMP/linux-$v"
+            tar -xf ".cache/kernel-src/linux-$v.tar.xz" -C "$RUNNER_TEMP"
+            n=0
+            while read -r p; do
+              case $p in ''|'#'*) continue ;; esac
+              git -C "$RUNNER_TEMP/linux-$v" apply --check "$GITHUB_WORKSPACE/series/$p" ||
+                { echo "::error::$p does not apply to $v after the $n before it"; exit 1; }
+              git -C "$RUNNER_TEMP/linux-$v" apply "$GITHUB_WORKSPACE/series/$p"
+              n=$((n + 1))
+            done < "$GITHUB_WORKSPACE/series/series"
+            rm -rf "$RUNNER_TEMP/linux-$v"
+            echo "ok: $n patches applied to pristine $v, in series/series order"
+          done < "$RUNNER_TEMP/releases"

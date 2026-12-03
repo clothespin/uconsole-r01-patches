@@ -1,7 +1,7 @@
 From 3c8202bd8693e2f88badff10bbc15301b32c07b7 Mon Sep 17 00:00:00 2001
 From: clothespin <clothespin@clothesp.in>
 Date: Sun, 22 Nov 2026 12:00:00 +0000
-Subject: [PATCH 0010/19] riscv: dts: allwinner: d1: add the audio codec node
+Subject: [PATCH 0010/20] riscv: dts: allwinner: d1: add the audio codec node
 
 Add the codec node and its analog child to the D1 SoC description with the
 clocks and resets the block needs, so a board only has to wire its pins and

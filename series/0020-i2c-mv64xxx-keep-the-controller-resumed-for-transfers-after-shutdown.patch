@@ -1,0 +1,66 @@
+From 4e0be8648b3f9d746ea7515fe26d2975afcf7548 Mon Sep 17 00:00:00 2001
+From: clothespin <clothespin@clothesp.in>
+Date: Wed, 02 Dec 2026 20:00:00 +0000
+Subject: [PATCH 0020/20] i2c: mv64xxx: keep the controller resumed for transfers after shutdown
+
+On the uConsole R-01 the board is powered off by the AXP221 PMIC on this
+bus: axp20x registers a power-off handler that sets REG32H bit 7 over I2C.
+It runs from do_kernel_power_off(), after device_shutdown(), with
+preemption disabled, so i2c-core takes the atomic path, and
+mv64xxx_i2c_xfer_core() first calls pm_runtime_resume_and_get() on the
+adapter.  The controller autosuspends 1 s after its last transfer, so at
+power-off it is almost always suspended, and its resume callback prepares
+two clocks and resets the block - work that may sleep, and an autosuspend
+can still be in flight.  It cannot be done there.
+
+Measured on the board with `systemctl poweroff`: of six power-offs with the
+controller left to runtime PM, three left the board running - two reset by
+the SBI SRST shutdown that follows a failed PMIC write (back on USB 9 s
+later, the PMIC's start-up source bit REG00H[0] still 0, so it had never
+switched off), one hung until the 16 s watchdog.  With the controller kept
+resumed before the final reboot(2), both power-offs tried switched the
+board off.
+
+Resume the controller in a .shutdown callback, where sleeping is allowed,
+and keep the reference, so that every transfer after device_shutdown()
+finds it powered: the PMIC's power-off and any restart handler alike.
+
+Signed-off-by: clothespin <clothespin@clothesp.in>
+---
+ drivers/i2c/busses/i2c-mv64xxx.c | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+), 0 deletions(-)
+
+diff --git a/drivers/i2c/busses/i2c-mv64xxx.c b/drivers/i2c/busses/i2c-mv64xxx.c
+--- a/drivers/i2c/busses/i2c-mv64xxx.c
++++ b/drivers/i2c/busses/i2c-mv64xxx.c
+@@ -1088,6 +1088,22 @@
+ 		mv64xxx_i2c_runtime_suspend(&pd->dev);
+ }
+ 
++static void
++mv64xxx_i2c_shutdown(struct platform_device *pd)
++{
++	/*
++	 * A PMIC on this bus powers the board off, or restarts it, from a
++	 * sys-off handler that runs after device_shutdown() with preemption
++	 * disabled, so its transfer is atomic.  A runtime-suspended controller
++	 * cannot be resumed there: its clocks have to be prepared, which may
++	 * sleep, and an autosuspend may still be in flight.  Resume it now,
++	 * while that is allowed, and keep the reference so that it stays
++	 * powered for the atomic transfers that follow.
++	 */
++	if (pm_runtime_resume_and_get(&pd->dev) < 0)
++		dev_warn(&pd->dev, "cannot resume for shutdown; a PMIC on this bus may not power off\n");
++}
++
+ static const struct dev_pm_ops mv64xxx_i2c_pm_ops = {
+ 	SET_RUNTIME_PM_OPS(mv64xxx_i2c_runtime_suspend,
+ 			   mv64xxx_i2c_runtime_resume, NULL)
+@@ -1098,6 +1114,7 @@
+ static struct platform_driver mv64xxx_i2c_driver = {
+ 	.probe	= mv64xxx_i2c_probe,
+ 	.remove = mv64xxx_i2c_remove,
++	.shutdown = mv64xxx_i2c_shutdown,
+ 	.driver	= {
+ 		.name	= MV64XXX_I2C_CTLR_NAME,
+ 		.pm     = &mv64xxx_i2c_pm_ops,

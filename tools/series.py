@@ -32,7 +32,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 SUBSYSTEMS = (
     "riscv: dts", "riscv", "mfd", "power", "mmc", "phy", "clk",
-    "ASoC", "drm/sun4i", "drm/panel", "video",
+    "ASoC", "drm/sun4i", "drm/panel", "video", "i2c",
 )
 FORBIDDEN = re.compile(r"R01DBG|R01EXPERIMENT|XXX|TODO|/home/|\.orig|\.config")
 DEBRIS = ("*.orig", "*.rej", "*~")

@@ -1,7 +1,7 @@
 From dc7ff5139ce2fc2ddce64f6099b1bae5daa6f33f Mon Sep 17 00:00:00 2001
 From: clothespin <clothespin@clothesp.in>
 Date: Sun, 22 Nov 2026 12:00:00 +0000
-Subject: [PATCH 0018/19] riscv: dts: allwinner: add the ClockworkPi uConsole board
+Subject: [PATCH 0018/20] riscv: dts: allwinner: add the ClockworkPi uConsole board
 
 Add the board description for the ClockworkPi uConsole: the D1 SoC, the
 LPDDR4 and the storage, the two USB ports and their VBUS switch, Wi-Fi over

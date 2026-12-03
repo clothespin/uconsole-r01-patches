@@ -1,7 +1,7 @@
 From e4dc92ab8b950d2a15a241fd96a32c19b289b968 Mon Sep 17 00:00:00 2001
 From: clothespin <clothespin@clothesp.in>
 Date: Sun, 22 Nov 2026 12:00:00 +0000
-Subject: [PATCH 0004/19] mmc: sunxi-mmc: default the OCR mask when DT provides no vmmc
+Subject: [PATCH 0004/20] mmc: sunxi-mmc: default the OCR mask when DT provides no vmmc
 
 mmc_of_parse() does not read voltage-ranges (that is
 mmc_of_parse_voltage(), which this driver never calls), so ocr_avail is

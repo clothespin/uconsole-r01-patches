@@ -19,3 +19,4 @@
 0017-drm-sun4i-tcon-choose-the-d1-mixer-index-from-the-soc-compatible.patch
 0018-riscv-dts-allwinner-add-the-clockworkpi-uconsole-board.patch
 0019-riscv-dts-allwinner-uconsole-add-a-bluetooth-enabled-variant.patch
+0020-i2c-mv64xxx-keep-the-controller-resumed-for-transfers-after-shutdown.patch

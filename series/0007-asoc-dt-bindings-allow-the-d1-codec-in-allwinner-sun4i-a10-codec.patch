@@ -1,7 +1,7 @@
 From 46fc7be9e1a4e0bd48ea8e41c4fc7475b4e36530 Mon Sep 17 00:00:00 2001
 From: clothespin <clothespin@clothesp.in>
 Date: Sun, 22 Nov 2026 12:00:00 +0000
-Subject: [PATCH 0007/19] ASoC: dt-bindings: allow the D1 codec in allwinner,sun4i-a10-codec
+Subject: [PATCH 0007/20] ASoC: dt-bindings: allow the D1 codec in allwinner,sun4i-a10-codec
 
 The D1 codec is the sun4i-a10 codec block with a different set of analog
 controls, so it can share the existing binding instead of getting a

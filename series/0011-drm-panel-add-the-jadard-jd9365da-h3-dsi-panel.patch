@@ -1,7 +1,7 @@
 From 3aefc7ba7ba95012a432b1d073f8792a87e18b59 Mon Sep 17 00:00:00 2001
 From: clothespin <clothespin@clothesp.in>
 Date: Sun, 22 Nov 2026 12:00:00 +0000
-Subject: [PATCH 0011/19] drm/panel: add the Jadard JD9365DA-H3 DSI panel
+Subject: [PATCH 0011/20] drm/panel: add the Jadard JD9365DA-H3 DSI panel
 
 Add a driver for the 8 inch 800x1280 MIPI-DSI panel used in this handheld
 (Jadard JD9365DA-H3 controller): a panel-mipi-dsi driver with the

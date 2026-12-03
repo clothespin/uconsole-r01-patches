@@ -15,7 +15,9 @@ the hardware.
 
 ## What it owns
 
-* the 19-patch series and its ordering, at the granularity of individual hunks;
+* the 20-patch series and its ordering, at the granularity of individual hunks (0020, the
+  I2C controller kept resumed through shutdown so the PMIC can power the board off, was added on
+  2026-12-02 after `systemctl poweroff` left the board running about half the time);
 * `regen.sh` and the checks that make the series reproducible from the two trees.
 
 ## What it must never contain

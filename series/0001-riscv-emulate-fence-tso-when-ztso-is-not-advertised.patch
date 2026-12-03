@@ -1,7 +1,7 @@
 From cdb4d10093ba601a6a9700d19c606cb6753e4546 Mon Sep 17 00:00:00 2001
 From: clothespin <clothespin@clothesp.in>
 Date: Sun, 22 Nov 2026 12:00:00 +0000
-Subject: [PATCH 0001/19] riscv: emulate fence.tso when Ztso is not advertised
+Subject: [PATCH 0001/20] riscv: emulate fence.tso when Ztso is not advertised
 
 The D1's C906 core implements neither Ztso nor the "hint" behaviour for
 fence.tso, so any binary containing the instruction takes SIGILL on its

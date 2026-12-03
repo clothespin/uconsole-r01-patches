@@ -1,7 +1,7 @@
 From 97dea5d36b32931d2c61b6c3dfbd5cbf327e336e Mon Sep 17 00:00:00 2001
 From: clothespin <clothespin@clothesp.in>
 Date: Sun, 22 Nov 2026 12:00:00 +0000
-Subject: [PATCH 0012/19] video: backlight: add the OCP8178 single-wire backlight driver
+Subject: [PATCH 0012/20] video: backlight: add the OCP8178 single-wire backlight driver
 
 The backlight in this handheld is an OCP8178 controller driven over a single
 wire: brightness is a pulse train on one GPIO, not a PWM or a register

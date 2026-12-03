@@ -1,9 +1,9 @@
 pristine_sha256 8f293f83d54f0b7b9be56863ebc5e4ea79d73e530b4ae55c572be97ef39f0990
 pristine_version 7.3.5
-tree_snapshot_id 83ba094dc7bd73eb
-audit_changed 27
+tree_snapshot_id 710936774e763a98
+audit_changed 28
 audit_deleted 0
-series_paths 27
+series_paths 28
 patch 0001 arch/riscv/kernel/traps.c=all(3)
 patch 0002 drivers/mfd/axp20x.c=all(3)
 patch 0003 drivers/power/supply/axp20x_ac_power.c=all(1)
@@ -23,3 +23,4 @@ patch 0016 drivers/gpu/drm/sun4i/sun6i_mipi_dsi.c=56c804ef+0280fb76+bf7bc9ea+57e
 patch 0017 drivers/gpu/drm/sun4i/sun4i_tcon.c=3659b12c+04f273c6
 patch 0018 arch/riscv/boot/dts/allwinner/sun20i-d1-clockworkpi-uconsole.dts=all(1) arch/riscv/boot/dts/allwinner/Makefile=d527beec#1
 patch 0019 arch/riscv/boot/dts/allwinner/sun20i-d1-clockworkpi-uconsole-bt.dts=all(1) arch/riscv/boot/dts/allwinner/Makefile=d527beec#2
+patch 0020 drivers/i2c/busses/i2c-mv64xxx.c=all(2)

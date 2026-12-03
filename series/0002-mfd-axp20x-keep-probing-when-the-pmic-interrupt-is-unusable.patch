@@ -1,7 +1,7 @@
 From 9eec43156af8c12d95970704316ed0435685f699 Mon Sep 17 00:00:00 2001
 From: clothespin <clothespin@clothesp.in>
 Date: Sun, 22 Nov 2026 12:00:00 +0000
-Subject: [PATCH 0002/19] mfd: axp20x: keep probing when the PMIC interrupt is unusable
+Subject: [PATCH 0002/20] mfd: axp20x: keep probing when the PMIC interrupt is unusable
 
 The AXP221 interrupt line cannot be requested until its pin is muxed to
 gpio_in, so regmap_add_irq_chip() fails with -EINVAL.  Upstream treats that

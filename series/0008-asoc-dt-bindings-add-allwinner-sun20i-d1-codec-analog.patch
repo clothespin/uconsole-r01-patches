@@ -1,7 +1,7 @@
 From a536698029c672b7722ebdc15500491b6c8b480d Mon Sep 17 00:00:00 2001
 From: clothespin <clothespin@clothesp.in>
 Date: Sun, 22 Nov 2026 12:00:00 +0000
-Subject: [PATCH 0008/19] ASoC: dt-bindings: add allwinner,sun20i-d1-codec-analog
+Subject: [PATCH 0008/20] ASoC: dt-bindings: add allwinner,sun20i-d1-codec-analog
 
 The analog half of the D1 codec (headphone and microphone controls, a
 syscon child of the codec node) is a separate device with its own register

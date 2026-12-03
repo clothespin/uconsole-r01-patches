@@ -1,7 +1,7 @@
 From d917c35aee74687d233599976cdfb583a12ee68c Mon Sep 17 00:00:00 2001
 From: clothespin <clothespin@clothesp.in>
 Date: Sun, 22 Nov 2026 12:00:00 +0000
-Subject: [PATCH 0016/19] drm/sun4i: dsi: take the panel orientation from the panel node
+Subject: [PATCH 0016/20] drm/sun4i: dsi: take the panel orientation from the panel node
 
 The panel is mounted rotated in this handheld, and the rotation is a property
 of the panel's device-tree node rather than of the host.  Read it with

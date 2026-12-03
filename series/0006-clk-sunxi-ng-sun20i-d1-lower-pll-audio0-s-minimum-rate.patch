@@ -1,7 +1,7 @@
 From 52cb5f4ab84acea87537d74cefee7ce89022b404 Mon Sep 17 00:00:00 2001
 From: clothespin <clothespin@clothesp.in>
 Date: Sun, 22 Nov 2026 12:00:00 +0000
-Subject: [PATCH 0006/19] clk: sunxi-ng: sun20i-d1: lower PLL_AUDIO0's minimum rate
+Subject: [PATCH 0006/20] clk: sunxi-ng: sun20i-d1: lower PLL_AUDIO0's minimum rate
 
 PLL_AUDIO0's minimum rate of 180 MHz sits above the 44.1 kHz-family
 sigma-delta rate, so a 44.1 kHz request is clamped upward and the audio

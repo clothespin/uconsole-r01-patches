@@ -1,7 +1,7 @@
 From c8f8c69a41d168a027c69cbd90d475dce105ca36 Mon Sep 17 00:00:00 2001
 From: clothespin <clothespin@clothesp.in>
 Date: Sun, 22 Nov 2026 12:00:00 +0000
-Subject: [PATCH 0009/19] ASoC: sunxi: add the D1/T113 codec and its analog controls
+Subject: [PATCH 0009/20] ASoC: sunxi: add the D1/T113 codec and its analog controls
 
 Add the driver for the D1/T113 codec's analog controls and teach
 sun4i-codec about the D1's register layout: the codec's digital part is the

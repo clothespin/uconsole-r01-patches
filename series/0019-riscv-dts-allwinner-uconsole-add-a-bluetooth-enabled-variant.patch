@@ -1,7 +1,7 @@
 From 210d62e3e3beeebd7172dfc2edf269382bde9c58 Mon Sep 17 00:00:00 2001
 From: clothespin <clothespin@clothesp.in>
 Date: Sun, 22 Nov 2026 12:00:00 +0000
-Subject: [PATCH 0019/19] riscv: dts: allwinner: uconsole: add a Bluetooth-enabled variant
+Subject: [PATCH 0019/20] riscv: dts: allwinner: uconsole: add a Bluetooth-enabled variant
 
 The uConsole has a second variant whose only difference is that the
 Bluetooth half of the Wi-Fi module is wired to a UART.  Include the common

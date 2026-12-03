@@ -1,7 +1,7 @@
 From 546e9f1f7fc95c57f2f6634808214ff4c0677e90 Mon Sep 17 00:00:00 2001
 From: clothespin <clothespin@clothesp.in>
 Date: Sun, 22 Nov 2026 12:00:00 +0000
-Subject: [PATCH 0015/19] drm/sun4i: tcon: add the D1 video-mode timing path
+Subject: [PATCH 0015/20] drm/sun4i: tcon: add the D1 video-mode timing path
 
 Add the D1 timing path to the TCON: a different DCLK source and divider, a
 different set of timing register offsets, and the start delay the D1 needs

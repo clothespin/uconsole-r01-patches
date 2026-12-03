@@ -1,7 +1,7 @@
 From 10fa01f9876a3cb5d841ae383622fe089fc0bf03 Mon Sep 17 00:00:00 2001
 From: clothespin <clothespin@clothesp.in>
 Date: Sun, 22 Nov 2026 12:00:00 +0000
-Subject: [PATCH 0003/19] power: supply: axp20x_ac_power: tolerate a missing regmap IRQ domain
+Subject: [PATCH 0003/20] power: supply: axp20x_ac_power: tolerate a missing regmap IRQ domain
 
 When the AXP interrupt controller could not be created, regmap_irqc is NULL
 and regmap_irq_get_virq() dereferences it from deferred_probe_work_func,

@@ -1,7 +1,7 @@
 From 6fb5c16a912f211c0ed98a75eadc0327fd98b9df Mon Sep 17 00:00:00 2001
 From: clothespin <clothespin@clothesp.in>
 Date: Sun, 22 Nov 2026 12:00:00 +0000
-Subject: [PATCH 0017/19] drm/sun4i: tcon: choose the D1 mixer index from the SoC compatible
+Subject: [PATCH 0017/20] drm/sun4i: tcon: choose the D1 mixer index from the SoC compatible
 
 The probe-order index of a TCON is used as the id of the mixer that feeds
 it.  That assumption does not hold on the D1: TCON TOP routes mixer0 to

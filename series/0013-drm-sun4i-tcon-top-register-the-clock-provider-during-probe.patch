@@ -1,7 +1,7 @@
 From cb463c551da4b07259cb2ce8aee25485634d2edd Mon Sep 17 00:00:00 2001
 From: clothespin <clothespin@clothesp.in>
 Date: Sun, 22 Nov 2026 12:00:00 +0000
-Subject: [PATCH 0013/19] drm/sun4i: tcon-top: register the clock provider during probe
+Subject: [PATCH 0013/20] drm/sun4i: tcon-top: register the clock provider during probe
 
 The TCON TOP provides the DSI's "mod" clock, but its clock provider was
 registered from .bind(), which only runs once every component of the display

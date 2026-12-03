@@ -1,7 +1,7 @@
 From e2b4f86a35389a48739628d124dad401da2a97ae Mon Sep 17 00:00:00 2001
 From: clothespin <clothespin@clothesp.in>
 Date: Sun, 22 Nov 2026 12:00:00 +0000
-Subject: [PATCH 0014/19] drm/sun4i: dsi: take vblank from the DSI controller in video mode
+Subject: [PATCH 0014/20] drm/sun4i: dsi: take vblank from the DSI controller in video mode
 
 In video mode the DSI controller, not the TCON, is the source of the pixel
 timing, and the panel's vblank has to be reported from the DSI's own
